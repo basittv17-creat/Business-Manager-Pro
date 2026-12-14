@@ -91,7 +91,7 @@ open class MainActivity:Activity() {
         if(busy) return
         busy=true
         executor.execute {
-            val result=runCatching(task)
+            val result=runCatching { synchronized(ledgerLock) { task() } }
             runOnUiThread {
                 busy=false
                 if(!isDestroyed) result.fold(done) {
@@ -116,6 +116,7 @@ open class MainActivity:Activity() {
                 else -> "Synced"
             }
             book=it.first
+            if(it.third.second) enqueuePending()
             currency=it.second.first
             days=it.second.second
             action()

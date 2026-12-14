@@ -43,6 +43,15 @@ class ScreenTest {
     private fun input(label:String,value:String) {
         views().filterIsInstance<EditText>().first { it.contentDescription==label }.setText(value)
     }
+    @Test fun defaultScreenIsLocked() {
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        a=controller.get()
+        try {
+            assertNull(a.user)
+            assertEquals(View.GONE,a.navigation.visibility)
+            assertTrue(views().none { it.text.toString()=="Today Sales" })
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun manualSaleWithShortcut() {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
         val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()

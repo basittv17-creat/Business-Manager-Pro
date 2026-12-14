@@ -57,6 +57,7 @@ internal class Cloud(context:Context) {
         })
         return result
     }
+    fun sessionId()=prefs.getString("sessionId","").orEmpty()
     fun clear() {
         token=""
         online=false
@@ -78,6 +79,7 @@ internal class Cloud(context:Context) {
         val result=request("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=$key",body.toString())
         token=result.getString("idToken")
         val user=approve(result.getString("email"),result.getString("refreshToken"))
+        check(prefs.edit().putString("sessionId",UUID.randomUUID().toString()).commit())
         audit(user,"login")
         return user
     }
@@ -124,6 +126,7 @@ internal class Cloud(context:Context) {
         } while(next!="")
         return list
     }
+    fun overview()=all("ledgers").associate { it.str("owner") to (it.num("customers") to it.num("sales")) }
     fun members()=all("members").map { Member(it.str("email"),it.str("name"),it.str("role")=="ADMIN",it.flag("active"),it.num("created")) }
     fun history()=all("audit").map { it.getJSONObject("at").getString("timestamp")+" • "+it.str("actor")+" • "+it.str("action")+" • "+it.str("target") }.sortedDescending()
     fun sync(user:Identity,owner:String,store:Store,acceptRemote:Boolean=false) {

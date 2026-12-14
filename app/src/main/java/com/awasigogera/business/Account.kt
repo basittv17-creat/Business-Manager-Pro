@@ -83,11 +83,12 @@ fun MainActivity.resolveConflict() {
 }
 fun MainActivity.adminPanel() {
     val u=user?.takeIf { it.admin && cloud.online }?:return
-    work({ cloud.members() }) { list->
+    work({ cloud.members() to cloud.overview() }) { (list,overview)->
         go {
             with(body) {
                 label("Admin Panel",24)
                 val employees=list.filterNot { it.admin }
+                label("Synced customers "+overview.values.sumOf { it.first }+" • Sales "+overview.values.sumOf { it.second })
                 label("Employees ${employees.size} • Active ${employees.count { it.active }} • Disabled ${employees.count { !it.active }}")
                 btn("Approve employee",true) {
                     go {
@@ -105,6 +106,7 @@ fun MainActivity.adminPanel() {
                 btn("Audit history") { work({ cloud.history() }) { events->go { body.label("Audit",22); events.forEach { body.label(it) } } } }
                 for(m in list) box(card=true).apply {
                     label(m.name+" • "+m.email,18)
+                    label("Customers "+(overview[m.email]?.first?:0)+" • Sales "+(overview[m.email]?.second?:0))
                     label((if(m.admin) "Admin" else "Employee")+" • "+(if(m.active) "Active" else "Disabled")+" • "+java.util.Date(m.created))
                     btn("Open customers & accounts") { enter(u,m.email) }
                     if(m.email!=u.email) {
