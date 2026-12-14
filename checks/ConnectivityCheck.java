@@ -18,12 +18,25 @@ public final class ConnectivityCheck {
         } finally { http.disconnect(); }
     }
 
+    private static void checkWithDnsRetry() throws Exception {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                check();
+                return;
+            } catch (java.net.UnknownHostException failure) {
+                if (attempt == 3) throw failure;
+                System.out.println("Android DNS not ready, retrying the Worker HTTPS check");
+                Thread.sleep(8000L * attempt);
+            }
+        }
+    }
+
     public static void main(String[] args) {
         try {
             android.os.Looper.prepareMainLooper();
-            FutureTask<Void> task = new FutureTask<>(()->{check();return null;});
+            FutureTask<Void> task = new FutureTask<>(()->{checkWithDnsRetry();return null;});
             new Thread(task).start();
-            task.get(40, java.util.concurrent.TimeUnit.SECONDS);
+            task.get(80, java.util.concurrent.TimeUnit.SECONDS);
         } catch(Throwable failure) {
             for(Throwable t=failure; t!=null; t=t.getCause()) {
                 System.err.println(t.getClass().getName());
