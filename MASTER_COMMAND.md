@@ -372,3 +372,17 @@ Customers، Vendors، Stock، Expenses & Purchases، Reports اور Settings ک�
 ایک خوبصورت، صاف، مکمل Golden-themed، offline-first، کم سائز والی native Kotlin Android business management app بنائیں جو SQLite میں محفوظ data کے ساتھ قابلِ اعتماد Sales، Customers، Vendors، Stock، Expenses، Purchases، History، Transactions، Reports اور local backup/share فراہم کرے۔
 
 **Final packaging rule کو ہر وقت یاد رکھیں: صرف ایک APK؛ کوئی AAB نہیں۔**
+
+
+## 24. UI Reference Screenshots اور Golden Mockup — 2026-12-14
+
+- Repository میں visual design reference شامل ہے: [docs/ui-reference-golden.svg](docs/ui-reference-golden.svg)۔
+- یہ SVG کوڈ سے تیار کردہ scalable screen mockup ہے، جس میں Dashboard، New Sale، Sales History، Main Menu، Customer/Vendor form، اور Stock/Reports کے چھ بنیادی mobile screen layouts دکھائے گئے ہیں۔
+- اسے اصل reference screenshots کا متبادل یا مکمل functional app نہ سمجھا جائے؛ یہ coding کے لیے layout/design guide ہے۔ اصل 15 screenshots میں نظر آنے والی معلومات اور fields کو بھی implementation کے دوران مدنظر رکھا جائے۔
+- Golden theme لازمی ہے: warm gold/cream backgrounds، gold primary buttons، readable dark text، soft gold borders اور consistent rounded cards۔
+- تمام screens سادہ، صاف، ہلکی اور کم پیچیدہ ہوں؛ صارف کی ہدایت کے مطابق غیر ضروری features، animations، heavy graphics یا غیر ضروری libraries شامل نہ کریں۔
+- جہاں اصل screenshots میں کسی field/action کی تفصیل واضح نہ ہو وہاں اندازے سے پیچیدہ workflow نہ بنائیں؛ پہلے سادہ قابلِ استعمال implementation بنائیں اور ضرورت پڑنے پر صارف سے تصدیق لیں۔
+- Original JPG screenshots اس commit میں الگ binary files کے طور پر شامل نہیں کیے گئے؛ اس کے بجائے قابلِ تدوین vector SVG design reference شامل کیا گیا ہے۔ اگر اصل JPG assets بعد میں repository میں شامل کرنے ہوں تو انہیں عام Git binary files کے طور پر Termux/Git کے ذریعے add/commit/push کیا جا سکتا ہے۔
+- اس mockup میں دکھائے گئے تمام records صرف layout examples ہیں؛ final app میں sample financial data hard-code نہ کریں۔ حقیقی database خالی ہونے پر zero/empty state دکھائیں۔
+
+**Reminder:** یہ UI reference، اس فائل کی باقی تمام requirements کے تابع ہے، خصوصاً package ID `com.awasigogera.business` اور final deliverable صرف ایک APK (AAB نہیں)۔
