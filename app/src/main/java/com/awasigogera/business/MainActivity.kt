@@ -65,7 +65,7 @@ class MainActivity:Activity() {
             }
         }
     }
-    fun refresh(action:()->Unit={ render() }) {
+    fun refresh(action:()->Unit={ if(stack.isEmpty()) root { dashboard() } else render() }) {
         work({ store.book() to store.settings() }) {
             book=it.first
             currency=it.second.first
@@ -102,7 +102,7 @@ class MainActivity:Activity() {
         it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Gold.border),
             shape(if(primary) Gold.primary else Gold.card),null)
         it.setPadding(dp(3),dp(6),dp(3),dp(6))
-        it.setOnClickListener { if(!busy) action() }
+        it.setOnClickListener { if(!busy && (stack.isNotEmpty() || s=="Refresh")) action() }
         add(it)
     }
     fun Box.field(title:String,value:String="",type:Int=1)=EditText(this@MainActivity).also {
