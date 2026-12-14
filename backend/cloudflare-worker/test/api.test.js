@@ -1,22 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {DatabaseSync} from 'node:sqlite'
-import {readFileSync} from 'node:fs'
 import api from '../src/index.js'
-
-const sqlite=new DatabaseSync(':memory:')
-for(const file of ['0001_initial','0002_security'])sqlite.exec(readFileSync('migrations/'+file+'.sql','utf8'))
-const DB={
-  prepare(sql){return {bind(...args){
-    const st=sqlite.prepare(sql)
-    return {run:()=>({meta:st.run(...args)}),first:()=>st.get(...args),all:()=>({results:st.all(...args)})}
-  }}},
-  batch(statements){
-    sqlite.exec('BEGIN')
-    try{statements.forEach(s=>s.run());sqlite.exec('COMMIT')}
-    catch(e){sqlite.exec('ROLLBACK');throw e}
-  }
-}
+import {DB,sqlite} from './database.js'
 if(process.env.D1_TEST){
   const {Miniflare}=await import('miniflare')
   const mf=new Miniflare({modules:true,script:readFileSync('src/index.js','utf8'),compatibilityDate:'2025-12-01',d1Databases:['DB']})

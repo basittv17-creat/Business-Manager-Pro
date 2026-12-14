@@ -20,9 +20,9 @@ internal fun stretch(email:String,input:CharArray):String {
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
     } finally { input.fill(' ');spec.clearPassword() }
 }
-internal class Cloud(context:Context) {
+internal class Cloud(context:Context,private val vault:Vault=Vault(),
+    private val exchange:((String,JSONObject,String?)->Pair<Int,JSONObject>)?=null) {
     private val prefs=context.getSharedPreferences("worker-session",0)
-    private val vault=Vault()
     private val base="https://business-manager-pro-api.votingpostermaker.workers.dev"
     var online=false
         private set
@@ -33,6 +33,12 @@ internal class Cloud(context:Context) {
         check(prefs.edit().clear().commit())
     }
     private fun request(path:String,data:JSONObject=JSONObject(),authorized:Boolean=true):JSONObject {
+        val token=if(authorized)session()?.getString("token")?:throw Denied() else null
+        exchange?.let {
+            val (status,response)=it(path,data,token)
+            if(status!=200) failure(status)
+            return response
+        }
         val http=URL(base+path).openConnection() as HttpsURLConnection
         try {
             http.connectTimeout=12000; http.readTimeout=18000
@@ -40,19 +46,23 @@ internal class Cloud(context:Context) {
             http.requestMethod="POST"
             http.doOutput=true
             http.setRequestProperty("Content-Type","application/json")
-            if(authorized) http.setRequestProperty("Authorization","Bearer "+(session()?.getString("token")?:throw Denied()))
+            if(authorized) http.setRequestProperty("Authorization","Bearer "+token)
             val bytes=data.toString().toByteArray()
             http.setFixedLengthStreamingMode(bytes.size)
             http.outputStream.use { it.write(bytes) }
-            return when(http.responseCode) {
-                200->JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+            val status=http.responseCode
+            if(status!=200)failure(status)
+            return JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+        } finally { http.disconnect() }
+    }
+    private fun failure(status:Int):Nothing {
+        when(status) {
                 401,403->throw Denied()
                 409->throw Conflict()
                 429->throw Quota()
                 400,413->throw IllegalArgumentException("Check the values, password or code")
                 else->throw Unavailable()
-            }
-        } finally { http.disconnect() }
+        }
     }
     fun code(email:String,purpose:String) {
         request("/auth/code",JSONObject().put("email",email).put("purpose",purpose),false)
