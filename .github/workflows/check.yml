@@ -43,3 +43,11 @@ jobs:
       - run: npm test
       - run: npm install --no-save miniflare@4
       - run: D1_TEST=1 npm test
+      - name: Read dedicated endpoint version (no business data)
+        run: |
+          node --input-type=module <<'JS'
+          const response=await fetch("https://business-manager-pro-api.votingpostermaker.workers.dev/health",{redirect:"error",signal:AbortSignal.timeout(15000)})
+          const info=await response.json()
+          if(!response.ok || info.ok!==true || info.service!=="business-manager-pro-api" || !/^\d+\.\d+\.\d+$/.test(info.version)) throw Error("Unexpected service response")
+          console.log("Deployed API version",info.version)
+          JS

@@ -31,7 +31,7 @@ class IntegrationTest {
             output.flush()
             val response=JSONObject(input.readLine())
             if(response.has("mail"))code=response.getString("mail")
-            if(drop && path=="/sync/push"){drop=false;throw java.io.IOException()}
+            if(drop && path=="/sync/push" && data.optJSONObject("data")?.optString("kind")=="Receipt"){drop=false;throw java.io.IOException()}
             response.getInt("status") to response.getJSONObject("data")
         }
         val cloud=client()
@@ -59,14 +59,15 @@ class IntegrationTest {
             ctx.deleteDatabase(Store.dbName(person))
             Store(ctx,vault,person).use { store->
                 val buyer=store.write(Entry(Kind.Customer,name="Test"))
-                store.write(Entry(Kind.Sale,name="Item",party=buyer,price=500,paid=100))
+                val sale=store.write(Entry(Kind.Sale,name="Item",party=buyer,price=500,paid=100))
+                store.write(Entry(Kind.Receipt,bill=sale,price=50))
                 store.configure("PKR",9)
                 offline=false
                 drop=true
                 assertThrows(java.io.IOException::class.java){cloud.sync(staff,person,store)}
                 assertTrue(store.state().second)
                 cloud.sync(staff,person,store)
-                assertEquals(3L to false,store.state())
+                assertEquals(4L to false,store.state())
             }
             cloud.logout()
             val manager=cloud.login(owner,changed.toCharArray(),true)
@@ -74,7 +75,7 @@ class IntegrationTest {
             Store(ctx,vault,person,owner).use { store->
                 cloud.sync(manager,person,store)
                 val b=store.book()
-                assertEquals(400L,b.due(b.of(Kind.Sale).single()))
+                assertEquals(350L,b.due(b.of(Kind.Sale).single()))
                 assertEquals("PKR" to 9,store.settings())
             }
             assertEquals(1,cloud.members().first { it.getString("email")==person }.getInt("sales"))
