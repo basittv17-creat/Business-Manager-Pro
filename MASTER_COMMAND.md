@@ -603,3 +603,12 @@ Admin panel میں:
 - Remove Firebase-specific dependencies/configuration only after equivalent Cloudflare flows and tests are implemented and verified.
 - Do not leave misleading Firebase setup instructions or UI messages after migration.
 - Preserve all existing local SQLite business records and app functionality. Use versioned migrations and do not reset the database.
+
+
+### 27.8 Implementation status — 2026-12-14
+- Created dedicated production D1 database business-manager-pro-prod in APAC; ID 85194cf9-1be3-41ae-9f9e-da3a6c61924b.
+- Provisioned initial D1 schema and organization row bmp-main.
+- Added Worker source at backend/cloudflare-worker/src/index.js, Wrangler config, and baseline migration under backend/cloudflare-worker/migrations/0001_initial.sql.
+- Deployed initial Worker business-manager-pro-api and enabled its workers.dev endpoint: https://business-manager-pro-api.votingpostermaker.workers.dev.
+- No Admin account has been created. Bootstrap secret is not configured. Do not create or activate an Admin until the owner confirms the exact Admin email and the secure one-time setup procedure is ready.
+- This is an initial backend foundation, not a completed or production-approved system. Android still contains Firebase-oriented code and must be migrated; complete all remaining endpoints, security hardening, automated tests, device integration, and end-to-end sync before real business data or final APK.
