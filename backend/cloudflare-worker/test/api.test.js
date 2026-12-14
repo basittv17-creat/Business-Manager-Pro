@@ -16,6 +16,7 @@ if(process.env.D1_TEST){
 }
 const email='owner@gmail.com',a='a@gmail.com',b='b@gmail.com'
 const proof=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
+const sha256=async value=>Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))).toString('hex')
 const old=proof(),newProof=proof(),bootstrapCode=proof()
 const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof()}
 env.BOOTSTRAP_SECRET=bootstrapCode
@@ -29,14 +30,25 @@ let admin,user
 async function signup(addr,expected=200){
   return call('/auth/signup',{email:addr,name:'User',proof:old},null,expected)
 }
-test('owner-only provisioning, password gate, change and revocation',async()=>{
+test('owner-only provisioning requires an unexpired D1 challenge and consumes it once',async()=>{
   await signup(email,403)
   await call('/admin/login',{email,proof:old},null,401)
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode:"0".repeat(64)},null,401)
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,401)
   assert.equal((await DB.prepare('select count(*) n from users').bind().first()).n,0)
+  const validHash=await sha256(bootstrapCode)
+  await DB.prepare("INSERT INTO challenges(email,purpose,proof,expires) VALUES(?,?,?,?)")
+    .bind(email,'admin-bootstrap',await sha256("0".repeat(64)),Date.now()+60000).run()
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,401)
+  await DB.prepare("DELETE FROM challenges WHERE email=? AND purpose='admin-bootstrap'").bind(email).run()
+  await DB.prepare("INSERT INTO challenges(email,purpose,proof,expires) VALUES(?,?,?,?)")
+    .bind(email,'admin-bootstrap',validHash,Date.now()-1000).run()
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,401)
+  await DB.prepare("UPDATE challenges SET expires=? WHERE email=? AND purpose='admin-bootstrap'")
+    .bind(Date.now()+86400000,email).run()
   const s=await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode})
   assert.equal(s.admin,true)
   assert.equal(s.change,true)
+  assert.equal(await DB.prepare("SELECT proof FROM challenges WHERE email=? AND purpose='admin-bootstrap'").bind(email).first(),null)
   await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,409)
   await call('/auth/reset',{email,proof:newProof},null,401)
   assert.equal(s.change,true)
