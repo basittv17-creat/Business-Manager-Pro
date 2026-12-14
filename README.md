@@ -12,12 +12,10 @@
 
 ## مالک کی محفوظ ابتدائی ترتیب
 
-- Google OAuth، Google Cloud Console اور Gmail API درکار نہیں۔ ایپ کا اپنا email/password login ہے؛ Gmail کا اصل password کبھی نہ دیں۔
-- ابتدائی Admin کے مقررہ mailbox میں صرف مجاز operator ایک random one-time 32 lowercase hex verification code نجی طور پر پہنچائے۔ dedicated D1 کی `challenges` table میں email، purpose=`bootstrap`، SHA-256 of UTF-8 `bmp-admin-setup:v1:<email>:<code>` اور مختصر millisecond expiry محفوظ کریں؛ plaintext code نہیں۔ پہلے سے مقرر Worker ADMIN_EMAIL اور BOOTSTRAP_SECRET برقرار رکھیں۔ code ایک مرتبہ استعمال ہوگا؛ mailbox verification کے بغیر Admin activate نہ کریں۔
-- ⋮ > Admin > Login > First Admin setup میں مالک اپنا email، code اور عارضی app password خود نجی طور پر درج کرے۔ پہلی لاگ اِن پر password change اور session revocation لازم ہے۔
-- Admin کے Employee access setup میں Generate / rotate company code سے ایک مشترکہ 30-day code بنائیں۔ صرف ملازمین کو نجی طور پر دیں۔ ملازم email، نام، کمپنی کوڈ اور app password سے فوراً account بنا کر Log In کرے؛ انفرادی Admin approval نہیں۔ ملازم کا email محض login identifier ہے، mailbox ownership verified نہیں۔ سابقہ pending account اپنے اصل app password اور موجودہ company code سے فعال ہو سکتا ہے۔
-- Admin Panel صرف synchronized business records پڑھتا ہے؛ نام، فون، پتہ، sales، ہر کسٹمر کی recorded sales count اور متعلقہ sale/customer دکھتے ہیں۔ حقیقی فروخت کی آزاد تصدیق نہیں ہوتی۔ Employee access setup الگ ہے؛ سابق ملازم کو disable کیا جا سکتا ہے۔ موجودہ users کو code rotation سے logout نہیں کیا جاتا۔
-- Google OAuth نہ ہونے کی وجہ سے email-based password recovery موجود نہیں؛ password بھولنے پر owner سے محفوظ account assistance لیں۔ Signed-in password change فعال ہے۔
+- Google OAuth، OTP، mailbox verification اور company code درکار نہیں۔ ملازم اپنا email اور app password استعمال کر کے فوراً اکاؤنٹ بنا سکتا ہے؛ email ownership کی آزاد تصدیق نہیں ہوتی۔
+- Admin کی پہلے سے مقرر email عام signup کے لیے reserved ہے۔ مالک کا account صرف authorized Cloudflare operator کے ذریعے dedicated D1 میں provision کیا جا سکتا ہے۔ public Admin bootstrap بند ہے۔ `python3 backend/cloudflare-worker/provision_admin.py` کو مالک اپنے authenticated Wrangler environment میں چلائے؛ hidden prompt میں اپنا app password درج کرے۔ یہ صرف salted hash محفوظ کرتا ہے، existing Admin کو overwrite نہیں کرتا، پہلی login پر password change لازم ہے۔ حقیقی Gmail password کبھی استعمال نہ کریں۔
+- Admin Panel read-only business records دکھاتا ہے۔ ضرورت پر الگ Employee access setup سے account disable/enable ہو سکتا ہے۔ روزمرہ approval نہیں۔ بھولا app password صرف محفوظ owner-operated recovery سے بدل سکتا ہے؛ email سے خودکار reset موجود نہیں۔
+- نئی device پر اسی app email/password سے login کے بعد D1 میں موجود synchronized business records اور settings واپس آتے ہیں۔ unsynced offline changes اور local-only license credentials واپس نہیں آ سکتے۔
 
 ## حفاظت اور سنک
 
@@ -31,14 +29,14 @@ SQLite v3 میں سابقہ ریکارڈ محفوظ رہتے ہیں۔ ہر کھ�
 
 ## جانچ اور Testing APK
 
-JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلائیں۔ CI میں Miniflare D1، ریلیز کمپائلیشن و lint، اور Android 14 کے PDF و HTTPS ٹیسٹ الگ ہیں۔ مقامی ٹیسٹ میں الگ نقلی private registration اور one-time mailbox codes استعمال ہوتے ہیں۔ اصل Admin mailbox setup الگ ہے۔
+JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلائیں۔ CI میں Miniflare D1، ریلیز کمپائلیشن و lint، اور Android 14 کے PDF و HTTPS ٹیسٹ الگ ہیں۔ مقامی ٹیسٹ میں open registration، owner-only provisioned fixture اور fresh-device restore شامل ہیں۔ اصل Admin password کی نجی provisioning الگ ہے۔
 
 نجی authentication کی تعیناتی اور automated checks کے بعد `main` پر GitHub Actions کا `testing_apk` اختیار چلائیں، یا منظور شدہ آخری commit میں [testing-apk] marker رکھیں۔ صرف ایک debug-signed APK بنے گا۔ Workflow فیصلے سے پہلے خودکار ٹیسٹ، private-auth configuration، package ID اور دستخط چیک کرتا ہے۔ APK کا install اور launch پاس ہو تو سات دن کا artifact دستیاب ہوگا۔ size اور SHA-256 run logs میں درج ہوں گے۔
 
 ### مالک کے فون پر جانچ
 
 1. ایپ انسٹال اور کھولیں، تین ڈاٹس، Sign Up اور Log In دیکھیں۔
-2. کمپنی کوڈ سے فوری ملازم registration اور دوبارہ ایپ کھولنے پر سیشن کی جانچ کریں۔
+2. بغیر کمپنی کوڈ فوری ملازم registration اور دوبارہ ایپ کھولنے پر سیشن کی جانچ کریں۔
 3. آف لائن کسٹمر اور فروخت درج کریں، پھر نیٹ بحال کرکے سنک اور duplicate نہ بننے کی جانچ کریں۔
 4. Admin پہلی بار عارضی app password بدل کر دوبارہ لاگ اِن کرے۔ ملازم کے نام، فون، پتہ اور ریکارڈ تلاش کرے۔ لاگ آؤٹ اور اکاؤنٹ کی علیحدگی بھی چیک کریں۔
 5. مقامی encrypted backup/restore اور PDF/CSV برآمد آزمائیں۔

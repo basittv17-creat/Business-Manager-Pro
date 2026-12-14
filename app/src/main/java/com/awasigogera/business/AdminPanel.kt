@@ -93,17 +93,7 @@ fun MainActivity.employeeAccessSetup() {
     work({ cloud.members() }) { employees->
         go {
             body.label("Employee access setup",24)
-            body.label("New employees register automatically with a company code. You can disable access if needed.")
-            body.btn("Generate / rotate company code",true) {
-                confirm("Create a new private registration code valid for 30 days? Existing accounts stay active; the previous code stops working.") {
-                    work({ cloud.newEnrollmentCode() }) { result->
-                        val code=result.getString("code")
-                        android.app.AlertDialog.Builder(this@employeeAccessSetup).setTitle("Private company code")
-                            .setMessage(code+"\n\nShare privately with your employees only. No individual approval is required. This code is shown once.")
-                            .setPositiveButton("Close",null).show()
-                    }
-                }
-            }
+            body.label("New employees register automatically. You can disable access if needed.")
             for(employee in employees) body.box(card=true).apply {
                 val email=employee.getString("email")
                 val status=employee.getString("status")

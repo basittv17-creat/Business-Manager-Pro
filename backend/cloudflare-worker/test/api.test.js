@@ -18,25 +18,24 @@ const email='owner@gmail.com',a='a@gmail.com',b='b@gmail.com'
 const proof=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
 const old=proof(),newProof=proof()
 const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof()}
-const setupCode=proof().slice(0,32)
-const setupDigest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("bmp-admin-setup:v1:"+email+":"+setupCode))).toString("hex")
-await DB.prepare("INSERT INTO challenges VALUES(?,'bootstrap',?,?)").bind(email,setupDigest,Date.now()+3600000).run()
+const salt=proof()
+const adminHash=Buffer.from(await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:12000,hash:"SHA-256"},await crypto.subtle.importKey("raw",new TextEncoder().encode(old),"PBKDF2",false,["deriveBits"]),256)).toString("hex")
 async function call(path,data,token,expected=200){
   const body=JSON.stringify(data)
   const resp=await api.fetch(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),Authorization:'Bearer '+token,'cf-connecting-ip':crypto.randomUUID()},body}),env)
   assert.equal(resp.status,expected,path)
   return resp.json()
 }
-let admin,user,companyCode
-async function signup(addr,code=companyCode,expected=200){
-  return call('/auth/signup',{email:addr,accessCode:code,name:'User',proof:old},null,expected)
+let admin,user
+async function signup(addr,expected=200){
+  return call('/auth/signup',{email:addr,name:'User',proof:old},null,expected)
 }
-test('mailbox bootstrap, password gate, change and revocation',async()=>{
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:proof().slice(0,32)},null,401)
-  await call('/admin/bootstrap',{email:a,proof:old,name:'Employee',accessCode:setupCode},null,403)
+test('owner-only provisioning, password gate, change and revocation',async()=>{
+  await signup(email,403)
+  await call('/admin/login',{email,proof:old},null,401)
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner'},null,401)
   assert.equal((await DB.prepare('select count(*) n from users').bind().first()).n,0)
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:setupCode})
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:setupCode},null,401)
+  await DB.prepare("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,must_change) VALUES(?,'bmp-main',?,'Owner',?,?,'owner-provisioned','ADMIN','ACTIVE',1)").bind(crypto.randomUUID(),email,adminHash,salt).run()
   await call('/auth/reset',{email,proof:newProof},null,401)
   const s=await call('/admin/login',{email,proof:old})
   assert.equal(s.change,true)
@@ -51,19 +50,14 @@ test('mailbox bootstrap, password gate, change and revocation',async()=>{
   assert.equal(admin.change,false)
   assert.ok(!JSON.stringify(await DB.prepare('select * from users').bind().all()).includes(old))
 })
-test('automatic private enrollment and employee isolation',async()=>{
-  await signup(a,proof().slice(0,32),401)
-  companyCode=(await call('/owner/enrollment',{},admin.token)).code
-  assert.match(companyCode,/^[0-9a-f]{32}$/)
-  await signup(email,companyCode,403)
+test('automatic open registration and employee isolation',async()=>{
   await signup(a)
-  await call('/auth/login',{email:a,proof:old})
-  const previousCode=companyCode
-  companyCode=(await call('/owner/enrollment',{},admin.token)).code
-  await signup(b,previousCode,401)
+  await signup(a,409)
+  await signup(email,403)
   await signup(b)
   await call('/auth/login',{email:b,proof:old})
   user=await call('/auth/login',{email:a,proof:old})
+  await call('/admin/login',{email:a,proof:old},null,401)
   await call('/owner/enrollment',{},user.token,403)
   await call('/admin/overview',{},user.token,403)
   await call('/sync/pull',{owner:b},user.token,403)

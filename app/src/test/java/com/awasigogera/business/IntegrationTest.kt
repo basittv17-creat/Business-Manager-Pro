@@ -35,19 +35,17 @@ class IntegrationTest {
         val cloud=client()
         val owner="owner@gmail.com"
         val person="staff@gmail.com"
-        val temporary=UUID.randomUUID().toString()
+        val temporary="test-admin-fixture-password"
         val changed=UUID.randomUUID().toString()
         try {
             cloud.clear()
-            cloud.register(owner,"Owner","11111111111111111111111111111111",temporary.toCharArray(),"bootstrap")
             assertTrue(cloud.login(owner,temporary.toCharArray(),true).change)
             assertTrue(client().resume()!!.change)
             cloud.changePassword(owner,temporary.toCharArray(),changed.toCharArray())
             assertNull(cloud.resume())
             assertTrue(cloud.login(owner,changed.toCharArray(),true).admin)
-            val companyCode=cloud.newEnrollmentCode().getString("code")
             assertTrue(cloud.logout())
-            assertTrue(cloud.register(person,"Staff",companyCode,temporary.toCharArray(),"signup"))
+            assertTrue(cloud.register(person,"Staff",temporary.toCharArray()))
             cloud.login(person,temporary.toCharArray(),false)
             val staff=client().resume()!!
             assertFalse(staff.admin)
@@ -64,6 +62,19 @@ class IntegrationTest {
                 assertThrows(java.io.IOException::class.java){cloud.sync(staff,person,store)}
                 assertTrue(store.state().second)
                 cloud.sync(staff,person,store)
+                assertEquals(4L to false,store.state())
+            }
+            // Simulate reinstall / new device: no local database, same authenticated account.
+            cloud.logout()
+            assertTrue(ctx.deleteDatabase(Store.dbName(person)))
+            val restored=cloud.login(person,temporary.toCharArray(),false)
+            Store(ctx,vault,person).use { store->
+                assertTrue(store.book().rows.isEmpty())
+                cloud.sync(restored,person,store)
+                assertEquals(3,store.book().rows.size)
+                assertEquals("Test",store.book().of(Kind.Customer).single().name)
+                assertEquals(500L,store.book().of(Kind.Sale).single().price)
+                assertEquals("PKR" to 9,store.settings())
                 assertEquals(4L to false,store.state())
             }
             cloud.logout()

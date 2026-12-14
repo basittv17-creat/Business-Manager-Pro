@@ -42,7 +42,7 @@ open class MainActivity:Activity() {
                 verified.admin==u.admin && ::store.isInitialized && store.state().second
             verified to pending
         }) { (verified,pending)->
-            if(applySession(verified) && pending) enqueuePending(false)
+            if(applySession(verified)) enqueuePending(pending)
         }
     }
     internal fun applySession(verified:Identity?):Boolean {
@@ -89,7 +89,7 @@ open class MainActivity:Activity() {
         handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))
         store=Store(applicationContext,owner=owner,actor=u.email)
         navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
-        refresh { root { dashboard() }; if(cloud.online) synchronize() }
+        refresh { root { dashboard() }; if(cloud.online) synchronize() else enqueuePending(false) }
     }
     internal lateinit var store:Store
     lateinit var book:Book

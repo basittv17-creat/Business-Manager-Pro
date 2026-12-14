@@ -23,10 +23,7 @@ async function derive(proof,salt){
   const key=await crypto.subtle.importKey("raw",enc.encode(credential(proof)),"PBKDF2",false,["deriveBits"])
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
-const validAccount=u=>u&&u.status==="ACTIVE"&&(u.verified_at||(u.role==="EMPLOYEE"&&u.auth_provider==="private-enrollment"))
-const setupHash=(email,code)=>hash("bmp-admin-setup:v1:"+email+":"+code)
-const enrollmentHash=code=>hash("bmp-enrollment:v1:"+org+":"+code)
-function accessCode(value){check(typeof value==="string"&&/^[0-9a-f]{32}$/.test(value),401);return value}
+const validAccount=u=>u&&u.status==="ACTIVE"&&(u.verified_at||(u.role==="EMPLOYEE"&&["private-enrollment","open-registration"].includes(u.auth_provider))||(u.role==="ADMIN"&&u.auth_provider==="owner-provisioned"))
 const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
 const kinds=["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt"]
 function reviewRecord(payload){
@@ -68,9 +65,9 @@ async function route(req,env){
   }
   const root=env.ADMIN_EMAIL?.toLowerCase()
   if(path==="/auth/config"){
-    return {method:"private-password",configured:!!root&&env.BOOTSTRAP_SECRET?.length>=32}
+    return {method:"private-password",registration:"open",configured:!!root}
   }
-  const publicPaths=["/auth/signup","/admin/bootstrap","/auth/login","/admin/login"]
+  const publicPaths=["/auth/signup","/auth/login","/admin/login"]
   if(publicPaths.includes(path)){
     await limit("ip:"+(req.headers.get("cf-connecting-ip")||"local"),60)
     const email=address(b.email)
@@ -78,35 +75,25 @@ async function route(req,env){
     const u=await account(email)
     if(path.endsWith("/login")){
       const actual=await derive(b.proof,u?.password_salt||random())
-      check(validAccount(u)&&equal(actual,u.password_hash)&&
-        (u.role==="ADMIN")===(path==="/admin/login"),401)
+      const adminLogin=path==="/admin/login"
+      check(validAccount(u)&&equal(actual,u.password_hash)&&(u.role==="ADMIN")===adminLogin&&(!adminLogin||email===root),401)
       return issue(u)
     }
-    check(root&&env.BOOTSTRAP_SECRET?.length>=32,503)
-    const admin=path==="/admin/bootstrap"
-    check((email===root)===admin,403)
+    check(root,503)
+    // The reserved owner email can never be claimed through public registration.
+    check(email!==root,403)
     const name=text(b.name,100,2).trim()
     check(name.length>=2)
     credential(b.proof)
-    const code=accessCode(b.accessCode)
-    const purpose=admin?"bootstrap":"enrollment"
-    const digestCode=admin?await setupHash(email,code):await enrollmentHash(code)
-    const challenge=await one("SELECT proof,expires FROM challenges WHERE email=? AND purpose=?",root,purpose)
-    check(challenge?.expires>now&&equal(challenge.proof,digestCode),401)
     if(u){
-      // Existing pending accounts may join automatically only with their original password and a valid company code.
-      check(!admin&&u.role==="EMPLOYEE"&&u.status==="PENDING"&&
-        equal(await derive(b.proof,u.password_salt),u.password_hash),409)
-      await atomic(q("UPDATE users SET status='ACTIVE',auth_provider='private-enrollment',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND EXISTS(SELECT 1 FROM challenges WHERE email=? AND purpose='enrollment' AND proof=? AND expires>?)",u.id,root,digestCode,now),guard(),audit(u.id,"enrollment","user",u.id))
+      check(u.role==="EMPLOYEE"&&u.status==="PENDING"&&equal(await derive(b.proof,u.password_salt),u.password_hash),409)
+      await atomic(q("UPDATE users SET status='ACTIVE',auth_provider='open-registration',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING'",u.id),guard(),audit(u.id,"signup","user",u.id))
       return {ok:true}
     }
+    await limit("new-accounts-daily",100,(Math.floor(now/86400000)+1)*86400000)
     const salt=random(),digest=await derive(b.proof,salt),uid=uuid()
-    const verify=admin
-      ?[q("DELETE FROM challenges WHERE email=? AND purpose='bootstrap' AND proof=? AND expires>?",root,digestCode,now),guard()]
-      :[q("INSERT INTO assertions(n) SELECT CASE WHEN EXISTS(SELECT 1 FROM challenges WHERE email=? AND purpose='enrollment' AND proof=? AND expires>?) THEN 1 ELSE 0 END",root,digestCode,now)]
-    await atomic(...verify,q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      uid,org,email,name,digest,salt,admin?"mailbox-bootstrap":"private-enrollment",admin?"ADMIN":"EMPLOYEE","ACTIVE",admin?now:null,admin?1:0),
-      audit(uid,admin?"bootstrap":"signup","user",uid))
+    await atomic(q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,'open-registration','EMPLOYEE','ACTIVE',NULL,0)",uid,org,email,name,digest,salt),
+      audit(uid,"signup","user",uid))
     return {ok:true}
   }
   async function updatePassword(u,digest,salt,action){
@@ -124,9 +111,9 @@ async function route(req,env){
   if(rotating)await limit("refresh:"+(req.headers.get("cf-connecting-ip")||"local"),150)
   const key=rotating?b.refresh:req.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
   check(typeof key==="string"&&key.length===64,401)
-  const u=await one("SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=? AND u.status='ACTIVE' AND (u.verified_at IS NOT NULL OR (u.role='EMPLOYEE' AND u.auth_provider='private-enrollment')) AND s.revoked_at IS NULL AND s.generation=u.generation AND "+
+  const u=await one("SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=? AND u.status='ACTIVE' AND (u.verified_at IS NOT NULL OR (u.role='EMPLOYEE' AND u.auth_provider IN ('private-enrollment','open-registration')) OR (u.role='ADMIN' AND u.auth_provider='owner-provisioned')) AND s.revoked_at IS NULL AND s.generation=u.generation AND "+
       (rotating?"s.refresh_hash=? AND s.refresh_until>?":"s.token_hash=? AND s.expires_at>?"),org,await hash(key),rotating?now:new Date(now).toISOString())
-  check(u,401)
+  check(u&&(u.role!=="ADMIN"||u.email===root),401)
   if(rotating)return issue(u,u.sid)
   if(path==="/auth/logout"){
     await atomic(q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE id=?",u.sid),audit(u.id,"logout","session",u.sid))
@@ -151,7 +138,7 @@ async function route(req,env){
   }
   if(path==="/admin/records"){
     const employee=await account(address(b.employee))
-    check(employee?.role==="EMPLOYEE"&&(employee.verified_at||employee.auth_provider==="private-enrollment"),403)
+    check(employee?.role==="EMPLOYEE"&&(employee.verified_at||["private-enrollment","open-registration"].includes(employee.auth_provider)),403)
     const kind=b.kind??""
     check(["","Settings",...kinds].includes(kind))
     const search=text(b.search??"",120,0).toLowerCase()
@@ -175,16 +162,9 @@ async function route(req,env){
       return record
     }),more:rows.length>50}
   }
-  if(path==="/owner/enrollment"){
-    await limit("enrollment:"+u.id,5)
-    const code=random().slice(0,32),expires=now+30*86400000
-    await atomic(q("INSERT OR REPLACE INTO challenges(email,purpose,proof,expires) VALUES(?,'enrollment',?,?)",root,await enrollmentHash(code),expires),
-      audit(u.id,"rotate-enrollment","organization",org))
-    return {code,expires}
-  }
   if(path==="/owner/status"){
     const target=await account(address(b.email))
-    check(target?.role==="EMPLOYEE"&&(target.verified_at||target.auth_provider==="private-enrollment")&&["ACTIVE","DISABLED"].includes(b.status))
+    check(target?.role==="EMPLOYEE"&&(target.verified_at||["private-enrollment","open-registration"].includes(target.auth_provider))&&["ACTIVE","DISABLED"].includes(b.status))
     await atomic(q("UPDATE users SET status=?,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND role='EMPLOYEE'",b.status,target.id,org),guard(),
       q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",target.id),audit(u.id,b.status,"user",target.id))
     return {ok:true}

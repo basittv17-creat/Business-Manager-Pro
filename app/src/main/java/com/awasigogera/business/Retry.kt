@@ -13,7 +13,6 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
         if(session.isEmpty() || session!=cloud.sessionId()) return Result.failure()
         try {
             Store(applicationContext,owner=owner,actor=owner).use { db->
-                if(!db.state().second) return Result.success()
                 val u=cloud.resume()
                 if(u==null) return if(cloud.sessionId()==session) retryTransient() else Result.failure()
                 if(!cloud.online) return retryTransient()

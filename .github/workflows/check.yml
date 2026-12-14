@@ -7,6 +7,9 @@ on:
         description: Build one testing APK after private-auth and device acceptance checks
         type: boolean
         default: false
+concurrency:
+  group: business-manager-pro-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -74,7 +77,7 @@ jobs:
           curl --fail --silent --show-error --max-time 15 \
             -H 'Content-Type: application/json' -d '{}' \
             https://business-manager-pro-api.votingpostermaker.workers.dev/auth/config \
-            | jq -e '.method == "private-password" and .configured == true' >/dev/null
+            | jq -e '.method == "private-password" and .registration == "open" and .configured == true' >/dev/null
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
