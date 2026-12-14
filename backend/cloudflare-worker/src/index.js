@@ -24,6 +24,11 @@ async function derive(proof,salt){
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
 let googleKeys
+function googleAudience(env){
+  const audience=env.GOOGLE_CLIENT_ID
+  check(typeof audience==="string"&&/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(audience),503)
+  return audience
+}
 function base64url(part){
   check(/^[A-Za-z0-9_-]+$/.test(part),401)
   try{return Uint8Array.from(atob(part.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0))}
@@ -34,13 +39,13 @@ function jwtPart(part){
   catch{throw new Fault(401)}
 }
 async function verifiedGoogle(token,email,env,now){
-  check(env.GOOGLE_CLIENT_ID,503)
+  const audience=googleAudience(env)
   const parts=text(token,8192).split(".")
   check(parts.length===3,401)
   const header=jwtPart(parts[0]), claims=jwtPart(parts[1])
   check(header?.alg==="RS256"&&typeof header.kid==="string",401)
   const seconds=Math.floor(now/1000)
-  check(claims?.aud===env.GOOGLE_CLIENT_ID&&["accounts.google.com","https://accounts.google.com"].includes(claims.iss)&&
+  check(claims?.aud===audience&&["accounts.google.com","https://accounts.google.com"].includes(claims.iss)&&
     claims.email_verified===true&&typeof claims.email==="string"&&claims.email.toLowerCase()===email&&email.endsWith("@gmail.com")&&
     typeof claims.sub==="string"&&claims.sub.length>0&&claims.sub.length<=255&&
     Number.isSafeInteger(claims.exp)&&claims.exp>seconds&&Number.isSafeInteger(claims.iat)&&claims.iat>=seconds-600&&claims.iat<=seconds+30,401)
@@ -56,8 +61,9 @@ async function verifiedGoogle(token,email,env,now){
   check(jwk,401)
   const algorithm={name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"}
   const key=await crypto.subtle.importKey("jwk",jwk,algorithm,false,["verify"])
-  check(await crypto.subtle.verify(algorithm,key,base64url(parts[2]),enc.encode(parts.slice(0,2).join("."))),401)
-  return {subject:claims.sub,hash:await hash(token),expires:claims.exp*1000}
+  const signedClaims=parts.slice(0,2).join(".")
+  check(await crypto.subtle.verify(algorithm,key,base64url(parts[2]),enc.encode(signedClaims)),401)
+  return {subject:claims.sub,hash:await hash(signedClaims),expires:claims.exp*1000}
 }
 const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
 const kinds=["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt"]
@@ -99,8 +105,7 @@ async function route(req,env){
     if(crypto.getRandomValues(new Uint8Array(1))[0]<4)await q("DELETE FROM throttle WHERE bucket IN(SELECT bucket FROM throttle WHERE until_ms<? LIMIT 100)",now).run()
   }
   if(path==="/auth/config"){
-    check(env.GOOGLE_CLIENT_ID,503)
-    return {googleClientId:env.GOOGLE_CLIENT_ID}
+    return {googleClientId:googleAudience(env)}
   }
   const publicPaths=["/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
   const root=env.ADMIN_EMAIL?.toLowerCase()

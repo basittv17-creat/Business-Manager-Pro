@@ -65,10 +65,15 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         }
     }
     fun googleClientId()=request("/auth/config",authorized=false).getString("googleClientId")
-    fun register(email:String,name:String,googleToken:String,password:CharArray,purpose:String):Boolean =
-        request(if(purpose=="bootstrap") "/admin/bootstrap" else "/auth/"+purpose,
-            JSONObject().put("email",email).put("name",name).put("googleToken",googleToken)
-                .put("proof",stretch(email,password)),false).optBoolean("pending")
+    fun register(email:String,name:String,googleToken:String,password:CharArray,purpose:String):Boolean {
+        try {
+            return request(if(purpose=="bootstrap") "/admin/bootstrap" else "/auth/"+purpose,
+                JSONObject().put("email",email).put("name",name).put("googleToken",googleToken)
+                    .put("proof",stretch(email,password)),false).optBoolean("pending")
+        } catch(_:Conflict) {
+            throw IllegalArgumentException("Verify with Google again, or log in if your account already exists.")
+        }
+    }
     private fun remember(result:JSONObject,fresh:Boolean):Identity {
         val until=System.currentTimeMillis()+1800000
         result.put("until",until).put("renew",System.currentTimeMillis()+480000)
