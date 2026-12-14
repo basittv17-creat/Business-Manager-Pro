@@ -1,0 +1,202 @@
+package com.awasigogera.business
+
+import android.app.*
+import android.content.*
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.*
+import android.view.*
+import android.widget.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.concurrent.Executors
+import com.awasigogera.business.Kind.*
+
+private object Gold {
+    val ink=Color.parseColor("#302817")
+    val page=Color.parseColor("#F7F0DC")
+    val card=Color.parseColor("#FFFEF7")
+    val primary=Color.parseColor("#DFB941")
+    val border=Color.parseColor("#DABE70")
+    val soft=Color.parseColor("#F6E6B3")
+}
+typealias Box=LinearLayout
+class MainActivity:Activity() {
+    lateinit var store:Store
+    lateinit var book:Book
+    lateinit var body:Box
+    private lateinit var scroll:ScrollView
+    private val executor=Executors.newSingleThreadExecutor()
+    var currency="Rs."
+    var days=7
+    var busy=false
+    var pending:((android.net.Uri)->Unit)?=null
+    override fun onActivityResult(request:Int,result:Int,data:Intent?) {
+        super.onActivityResult(request,result,data)
+        val callback=pending
+        pending=null
+        if(result==RESULT_OK) data?.data?.let { callback?.invoke(it) }
+    }
+    val stack=mutableListOf<()->Unit>()
+    fun dp(v:Int)=(resources.displayMetrics.density*v).toInt()
+    fun money(n:Long)="$currency ${decimal(n)}"
+    fun date(s:String)=if(s=="") "—" else LocalDate.parse(s).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
+    fun confirm(msg:String,action:()->Unit) {
+        AlertDialog.Builder(this).setMessage(msg).setNegativeButton("Cancel",null)
+            .setPositiveButton("Confirm") { _,_-> if(!busy) action() }.show()
+    }
+    fun <T> work(task:()->T,done:(T)->Unit) {
+        if(busy) return
+        busy=true
+        executor.execute {
+            val result=runCatching(task)
+            runOnUiThread {
+                busy=false
+                if(!isDestroyed) result.fold(done) {
+                    toast(when(it) {
+                        is IllegalArgumentException -> it.message?:"درست معلومات درج کریں"
+                        is android.database.sqlite.SQLiteConstraintException -> "Linked record. Check history."
+                        else -> "عمل ناکام ہوا۔ فائل یا اندراج چیک کریں۔"
+                    })
+                }
+            }
+        }
+    }
+    fun refresh(action:()->Unit={ render() }) {
+        work({ store.book() to store.settings() }) {
+            book=it.first
+            currency=it.second.first
+            days=it.second.second
+            action()
+        }
+    }
+    fun shape(fill:Int)=GradientDrawable().apply {
+        setColor(fill); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Gold.border)
+    }
+    fun Box.add(v:View,weight:Float=1f) {
+        addView(v,LinearLayout.LayoutParams(if(orientation==LinearLayout.HORIZONTAL) 0 else -1,-2,
+            if(orientation==LinearLayout.HORIZONTAL) weight else 0f).apply { setMargins(dp(3),dp(4),dp(3),dp(4)) })
+    }
+    fun Box.box(horizontal:Boolean=false,card:Boolean=false):Box {
+        val v=Box(this@MainActivity).apply {
+            orientation=if(horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            if(card) {
+                background=shape(Gold.card); elevation=dp(1).toFloat()
+                setPadding(dp(10),dp(9),dp(10),dp(9))
+            }
+        }
+        add(v)
+        return v
+    }
+    fun Box.label(s:String,size:Int=15)=TextView(this@MainActivity).also {
+        it.text=s; it.textSize=size.toFloat(); it.setTextColor(Gold.ink)
+        if(size>=18) it.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
+        add(it)
+    }
+    fun Box.btn(s:String,primary:Boolean=false,action:()->Unit)=Button(this@MainActivity).also {
+        it.text=s; it.isAllCaps=false; it.textSize=14f; it.setTextColor(Gold.ink)
+        it.minWidth=0; it.minimumWidth=0; it.minimumHeight=dp(48)
+        it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Gold.border),
+            shape(if(primary) Gold.primary else Gold.card),null)
+        it.setPadding(dp(3),dp(6),dp(3),dp(6))
+        it.setOnClickListener { if(!busy) action() }
+        add(it)
+    }
+    fun Box.field(title:String,value:String="",type:Int=1)=EditText(this@MainActivity).also {
+        label(title,14)
+        it.inputType=type; it.setText(value); it.setTextColor(Gold.ink)
+        it.background=shape(Gold.card); it.minimumHeight=dp(48)
+        it.setPadding(dp(10),dp(8),dp(10),dp(8))
+        it.contentDescription=title
+        it.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+        add(it)
+    }
+    fun Box.calendar(title:String,value:String):Button {
+        label(title,14)
+        lateinit var button:Button
+        button=btn(date(value)) {
+            val d=if(button.tag=="") LocalDate.now() else LocalDate.parse(button.tag.toString())
+            DatePickerDialog(this@MainActivity,{ _,y,m,day->
+                button.tag=LocalDate.of(y,m+1,day).toString()
+                button.text=date(button.tag.toString())
+            },d.year,d.monthValue-1,d.dayOfMonth).apply {
+                setButton(-3,"Clear") { _:DialogInterface,_:Int-> button.tag=""; button.text="—" }
+            }.show()
+        }
+        button.tag=value
+        return button
+    }
+    fun choose(title:String,items:List<String>,pick:(Int)->Unit) {
+        AlertDialog.Builder(this).setTitle(title).setItems(items.toTypedArray()) { _,i->pick(i) }.show()
+    }
+    fun render() {
+        body.removeAllViews(); scroll.scrollTo(0,0)
+        stack.last().invoke()
+    }
+    fun go(page:()->Unit) { stack.add(page); render() }
+    fun root(page:()->Unit) { stack.clear(); go(page) }
+    override fun onBackPressed() {
+        if(busy) return
+        if(stack.size>1) { stack.removeAt(stack.lastIndex); render() }
+        else if(stack.isNotEmpty()) confirm("Exit Business Manager Pro?") { finish() }
+        else finish()
+    }
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.statusBarColor=Gold.ink
+        val layout=Box(this).apply {
+            orientation=LinearLayout.VERTICAL; fitsSystemWindows=true; setBackgroundColor(Gold.page)
+        }
+        setContentView(layout)
+        layout.box(true).apply {
+            setBackgroundColor(Gold.soft)
+            label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
+            btn("Search") { go { listing(null) } }
+            btn("Refresh") { refresh() }
+        }
+        scroll=ScrollView(this)
+        body=Box(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(16)) }
+        scroll.addView(body)
+        layout.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        layout.box(true).apply {
+            btn("Dashboard",true) { root { dashboard() } }
+            btn("Sale") { form(Entry(Sale)) }
+            btn("History") { root { listing(Sale) } }
+            btn("Menu") { root { menu() } }
+        }
+        store=Store(applicationContext)
+        body.label("Opening local ledger…")
+        refresh { root { dashboard() } }
+    }
+    override fun onDestroy() {
+        executor.execute { store.close() }
+        executor.shutdown()
+        super.onDestroy()
+    }
+    fun menu():Unit=with(body) {
+        label("Main Menu",25)
+        box(true).apply {
+            btn("♙  Customers") { go { listing(Customer) } }
+            btn("♧  Vendors") { go { listing(Vendor) } }
+        }
+        box(true).apply {
+            btn("▤  Stock") { go { listing(Stock) } }
+            btn("≡  Expenses & Purchases") { go { purchases() } }
+        }
+        box(true).apply {
+            btn("▥  Reports") { go { reports() } }
+            btn("⚙  Settings") { go { settings() } }
+        }
+    }
+    fun purchases():Unit=with(body) {
+        label("Expenses & Purchases",24)
+        btn("Expenses") { go { listing(Expense) } }
+        btn("Purchases") { go { listing(Stock,title="Purchases") } }
+        btn("Vendor payments") { go { listing(Payment) } }
+        btn("Customer receipts") { go { listing(Receipt) } }
+    }
+}
