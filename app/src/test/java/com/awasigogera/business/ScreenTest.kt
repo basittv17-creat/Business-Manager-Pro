@@ -82,7 +82,11 @@ class ScreenTest {
             assertTrue(views().any { it.text.toString().contains("75.25") })
             a.root { a.menu() }
             click("⚙  Settings")
-            assertTrue(views().any { it.text.toString().contains("Google Drive") && !it.isEnabled })
+            assertTrue(views().none { it.text.toString().contains("Google Drive") })
+            a.user=Identity("owner@example.test",true,System.currentTimeMillis()+60000)
+            a.root { a.settings() }
+            assertTrue(views().any { it.text.toString().contains("Google Drive") })
+            assertTrue(views().any { it.text.toString().contains("Google Sheets") })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

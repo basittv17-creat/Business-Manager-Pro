@@ -258,6 +258,8 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                 }
             }
             db.execSQL("UPDATE syncState SET revision=?",arrayOf<Any>(version))
+            db.execSQL("INSERT INTO sqlite_sequence(name,seq) SELECT 'entries',0 WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='entries')")
+            db.execSQL("UPDATE sqlite_sequence SET seq=max(seq,coalesce((SELECT max(recordId) FROM changes),0)) WHERE name='entries'")
             val updated=book()
             updated.rows.forEach(updated::validate)
             require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })

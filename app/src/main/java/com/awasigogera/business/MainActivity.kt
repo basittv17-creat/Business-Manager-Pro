@@ -35,7 +35,11 @@ open class MainActivity:Activity() {
     override fun onResume() {
         super.onResume()
         val u=user?:return
-        if(u.until<=System.currentTimeMillis()) recreate()
+        if(u.until<=System.currentTimeMillis()) { recreate(); return }
+        if(!busy && cloud.configured) work({ cloud.resume() }) { verified->
+            if(verified==null || verified.email!=u.email || (!verified.admin && owner!=verified.email) ||
+                verified.admin!=u.admin) locked()
+        }
     }
     open fun startSession() {
         locked()
@@ -54,6 +58,9 @@ open class MainActivity:Activity() {
             val old=store
             executor.execute { old.close() }
         }
+        stack.clear()
+        body.removeAllViews()
+        book=Book(emptyList())
         user=u; owner=scope
         handler.removeCallbacks(lock)
         handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))

@@ -1,5 +1,5 @@
 const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/rules-unit-testing')
-const {doc,setDoc,getDoc,getDocs,collection}=require('firebase/firestore')
+const {doc,setDoc,getDoc,getDocs,collection,writeBatch,serverTimestamp}=require('firebase/firestore')
 async function run(){
  const env=await initializeTestEnvironment({projectId:'demo-business',firestore:{rules:require('fs').readFileSync('firestore.rules','utf8')}})
  try {
@@ -19,6 +19,18 @@ async function run(){
   await assertFails(setDoc(doc(user,'ledgers',other),{owner:employee}))
   await assertSucceeds(getDoc(doc(manager,'ledgers',other)))
   await assertSucceeds(getDocs(collection(manager,'members')))
+  function commit(client,actor,target,event,version){
+    const batch=writeBatch(client)
+    batch.set(doc(client,'audit',event),{actor,target,kind:'ledger',action:'sync',at:serverTimestamp()})
+    batch.set(doc(client,'ledgers',target),{owner:target,actor,event,version,customers:0,sales:0,data:'{}'})
+    return batch.commit()
+  }
+  await assertSucceeds(commit(user,employee,employee,'initial',1))
+  await assertFails(commit(user,employee,employee,'stale',1))
+  await assertFails(commit(user,employee,other,'foreign',1))
+  await assertSucceeds(commit(manager,admin,employee,'amend',2))
+  await assertFails(commit(user,employee,employee,'initial',3))
+  await assertFails(getDocs(collection(user,'audit')))
   await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'members',employee),{active:false},{merge:true}))
   await assertFails(getDoc(doc(user,'ledgers',employee)))
   console.log("Role isolation and revocation passed")
