@@ -43,7 +43,7 @@ async function route(req, env) {
     const b=await body(req); if(!b || typeof b.email!=="string" || typeof b.password!=="string") return fail("Invalid credentials",401);
     const email=b.email.trim().toLowerCase();
     const u=await env.DB.prepare("SELECT * FROM users WHERE organization_id=? AND email=?").bind(ORG_ID,email).first();
-    if(!u || !u.password_hash || !(await passwordHash(b.password,u.password_salt)).toString().localeCompare(u.password_hash)===0) return fail("Invalid email or password",401);
+    if(!u || !u.password_hash || (await passwordHash(b.password,u.password_salt)) !== u.password_hash) return fail("Invalid email or password",401);
     if(u.status!=="ACTIVE") return fail("Account is awaiting approval or has been disabled",403);
     const raw=token(), sid=crypto.randomUUID(), expires=new Date(Date.now()+7*86400000).toISOString();
     await env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(sid,u.id,await digest(raw),expires).run();
@@ -69,7 +69,7 @@ async function route(req, env) {
     if(!result.meta.changes) return fail("Sign up with the intended admin email first, then retry bootstrap",404);
     return json({ok:true,message:"Initial administrator activated. Remove/rotate bootstrap secret immediately."});
   }
-  if (path.startsWith("/admin/") && !admin(user)) return fail("Administrator access required",403);
+  if (path.startsWith("/admin/") && path!=="/admin/bootstrap" && !admin(user)) return fail("Administrator access required",403);
   if (req.method==="GET" && path==="/admin/employees") {
     const rows=await env.DB.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE organization_id=? ORDER BY created_at DESC").bind(ORG_ID).all();
     return json({employees:rows.results});
