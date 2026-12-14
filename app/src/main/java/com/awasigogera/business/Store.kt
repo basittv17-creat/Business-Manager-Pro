@@ -1,0 +1,166 @@
+package com.awasigogera.business
+
+import android.content.*
+import android.database.sqlite.*
+import android.security.keystore.*
+import android.util.Base64
+import java.io.*
+import java.security.KeyStore
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+
+private object Vault {
+    private val key by lazy {
+        val vault=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        vault.getKey("business",null) as? SecretKey ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder("business",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+            generateKey()
+        }
+    }
+    fun crypt(data:ByteArray,seal:Boolean,context:String):ByteArray {
+        val c=Cipher.getInstance("AES/GCM/NoPadding")
+        if(seal) c.init(Cipher.ENCRYPT_MODE,key)
+        else c.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,data,0,12))
+        c.updateAAD(context.toByteArray())
+        return if(seal) c.iv+c.doFinal(data) else c.doFinal(data,12,data.size-12)
+    }
+    fun seal(raw:String)=if(raw=="") "" else Base64.encodeToString(crypt(raw.toByteArray(),true,"field"),Base64.NO_WRAP)
+    fun open(raw:String)=if(raw=="") "" else String(crypt(Base64.decode(raw,0),false,"field"),Charsets.UTF_8)
+}
+
+class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
+    override fun onConfigure(db:SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
+    override fun onCreate(db:SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE entries(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+            name TEXT NOT NULL, phone TEXT NOT NULL, date TEXT NOT NULL,
+            party INTEGER REFERENCES entries(id), stock INTEGER REFERENCES entries(id), bill INTEGER REFERENCES entries(id),
+            qty INTEGER NOT NULL CHECK(qty>0), cost INTEGER NOT NULL CHECK(cost>=0),
+            price INTEGER NOT NULL CHECK(price>=0), paid INTEGER NOT NULL CHECK(paid>=0),
+            start TEXT NOT NULL, expiry TEXT NOT NULL, method TEXT NOT NULL, ref TEXT NOT NULL,
+            notes TEXT NOT NULL, login TEXT NOT NULL, secret TEXT NOT NULL, vendor INTEGER REFERENCES entries(id),
+            created INTEGER NOT NULL DEFAULT (strftime('%s','now')), updated INTEGER NOT NULL)""")
+        for(col in listOf("kind","date","party","stock","bill","vendor","expiry"))
+            db.execSQL("CREATE INDEX ix_$col ON entries($col)")
+        db.execSQL("CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),currency TEXT NOT NULL,days INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO settings VALUES(1,'Rs.',7)")
+    }
+    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int)=error("Unsupported version")
+    fun settings()=readableDatabase.rawQuery("SELECT currency,days FROM settings",null).use {
+        check(it.moveToFirst())
+        it.getString(0) to it.getInt(1)
+    }
+    fun configure(currency:String,days:Int) {
+        require(currency.isNotBlank() && currency.length<=8 && days in 0..3650)
+        writableDatabase.execSQL("UPDATE settings SET currency=?,days=?",arrayOf<Any>(currency,days))
+    }
+    fun book():Book {
+        val list=mutableListOf<Entry>()
+        readableDatabase.rawQuery("SELECT * FROM entries ORDER BY date DESC,id DESC",null).use { c ->
+            while(c.moveToNext()) list+=Entry(Kind.valueOf(c.getString(1)),c.getLong(0),c.getString(2),c.getString(3),
+                c.getString(4),c.getLong(5),c.getLong(6),c.getLong(7),c.getInt(8),c.getLong(9),c.getLong(10),
+                c.getLong(11),c.getString(12),c.getString(13),c.getString(14),c.getString(15),c.getString(16),
+                c.getString(17),c.getString(18),c.getLong(19))
+        }
+        return Book(list)
+    }
+    fun reveal(e:Entry)=e.copy(login=Vault.open(e.login),secret=Vault.open(e.secret))
+    fun write(e:Entry,delete:Boolean=false):Long {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val old=book()
+            val prev=old[e.id]
+            if(e.id!=0L) require(prev?.kind==e.kind)
+            if(prev!=null && old.rows.any { it.bill==e.id || it.stock==e.id }) {
+                require(!delete && prev.party==e.party) { "Linked history. Keep this record and account." }
+            }
+            val args=arrayOf(e.id.toString())
+            val id=if(delete) {
+                check(db.delete("entries","id=?",args)==1)
+                e.id
+            } else {
+                if(e.stock!=0L && e.stock!=prev?.stock) {
+                    val s=requireNotNull(old[e.stock])
+                    require(!s.expired && old.left(s)>0) { "Stock unavailable" }
+                }
+                val v=ContentValues().apply {
+                    put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
+                    put("party",e.party.takeIf { it>0 }); put("stock",e.stock.takeIf { it>0 })
+                    put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
+                    put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
+                    put("start",e.start); put("expiry",e.expiry); put("method",e.method)
+                    put("ref",e.ref); put("notes",e.notes); put("login",Vault.seal(e.login))
+                    put("secret",Vault.seal(e.secret)); put("updated",System.currentTimeMillis()/1000)
+                }
+                if(prev==null) db.insertOrThrow("entries",null,v)
+                else { check(db.update("entries",v,"id=?",args)==1); e.id }
+            }
+            val next=book()
+            next.rows.forEach(next::validate)
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    private val file get()=ctx.getDatabasePath("ledger.db")
+    private val safety get()=File(ctx.noBackupFilesDir,"before-restore.bmpbackup")
+    fun backup(out:OutputStream) {
+        writableDatabase
+        close()
+        val bytes=ByteArrayOutputStream()
+        DataOutputStream(bytes).use {
+            it.writeUTF("Business Manager Pro 1.0.0")
+            it.writeInt(1)
+            it.writeLong(System.currentTimeMillis())
+            file.inputStream().use { input->input.copyTo(it) }
+        }
+        out.use { it.write(Vault.crypt(bytes.toByteArray(),true,"backup")) }
+    }
+    fun previous()=safety.inputStream()
+    fun restore(input:InputStream) {
+        val bytes=input.use {
+            val buf=ByteArray(8192)
+            val out=ByteArrayOutputStream()
+            while(true) {
+                val n=it.read(buf)
+                if(n<0) break
+                require(out.size()+n<=32*1024*1024) { "Backup exceeds 32 MB" }
+                out.write(buf,0,n)
+            }
+            Vault.crypt(out.toByteArray(),false,"backup")
+        }
+        val stage=File(file.parentFile,"stage.db")
+        try {
+            DataInputStream(bytes.inputStream()).use { data ->
+                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt()==1 && data.readLong()>0)
+                stage.outputStream().use { data.copyTo(it) }
+            }
+            SQLiteDatabase.openDatabase(stage.path,null,SQLiteDatabase.OPEN_READONLY).use { db ->
+                require(db.version==1)
+                require(db.rawQuery("PRAGMA integrity_check",null).use { it.moveToFirst() && it.getString(0)=="ok" })
+                require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })
+            }
+            val temp=File(ctx.noBackupFilesDir,"temp.backup")
+            backup(temp.outputStream())
+            check(temp.renameTo(safety))
+            val db=writableDatabase
+            db.execSQL("ATTACH DATABASE ? AS saved",arrayOf<Any>(stage.path))
+            try {
+                db.beginTransaction()
+                try {
+                    db.execSQL("PRAGMA defer_foreign_keys=ON")
+                    for(table in listOf("entries","settings")) {
+                        db.execSQL("DELETE FROM $table")
+                        db.execSQL("INSERT INTO $table SELECT * FROM saved.$table")
+                    }
+                    settings()
+                    val b=book()
+                    b.rows.forEach { b.validate(it); reveal(it) }
+                    db.setTransactionSuccessful()
+                } finally { db.endTransaction() }
+            } finally { db.execSQL("DETACH DATABASE saved") }
+        } finally { stage.delete() }
+    }
+}
