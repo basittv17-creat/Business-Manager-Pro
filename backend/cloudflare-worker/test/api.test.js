@@ -115,3 +115,42 @@ test('undelivered verification code cannot be redeemed',async()=>{
     env.EMAIL.send=send
   }
 })
+test('Gmail delivery sends a private verification message with the configured OAuth client',async t=>{
+  const {EMAIL,SENDER}=env
+  const realFetch=globalThis.fetch
+  const credentials={GMAIL_CLIENT_ID:'test-client',GMAIL_CLIENT_SECRET:'test-secret',GMAIL_REFRESH_TOKEN:'test-refresh'}
+  const recipient='gmail-test@example.test'
+  let receivedCode
+  let tokenRequests=0
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    if(url==='https://oauth2.googleapis.com/token'){
+      tokenRequests++
+      assert.equal(options.body.get('grant_type'),'refresh_token')
+      assert.equal(options.body.get('client_id'),credentials.GMAIL_CLIENT_ID)
+      assert.equal(options.body.get('client_secret'),credentials.GMAIL_CLIENT_SECRET)
+      assert.equal(options.body.get('refresh_token'),credentials.GMAIL_REFRESH_TOKEN)
+      return Response.json({access_token:'test-access'})
+    }
+    if(url==='https://gmail.googleapis.com/gmail/v1/users/me/messages/send'){
+      assert.equal(options.headers.Authorization,'Bearer test-access')
+      assert.equal(options.redirect,'error')
+      const raw=JSON.parse(options.body).raw
+      const [headers,message]=Buffer.from(raw,'base64url').toString('utf8').split('\r\n\r\n')
+      assert.ok(headers.includes('From: '+env.SENDER+'\r\nTo: '+recipient+'\r\n'))
+      receivedCode=Buffer.from(message,'base64').toString('utf8').split('\n').at(-1)
+      return Response.json({id:'test-message'})
+    }
+    return realFetch(url,options)
+  })
+  try{
+    delete env.EMAIL
+    Object.assign(env,credentials,{SENDER:'sender@example.test'})
+    await call('/auth/code',{email:recipient,purpose:'signup'})
+    assert.equal(tokenRequests,1)
+    assert.match(receivedCode,/^[a-f0-9]{24}$/)
+    await call('/auth/signup',{email:recipient,code:receivedCode,name:'Example',proof:old})
+  }finally{
+    Object.assign(env,{EMAIL,SENDER})
+    Object.keys(credentials).forEach(k=>delete env[k])
+  }
+})

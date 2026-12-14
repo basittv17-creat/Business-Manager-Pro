@@ -23,9 +23,36 @@ async function derive(proof,salt){
   const key=await crypto.subtle.importKey("raw",enc.encode(credential(proof)),"PBKDF2",false,["deriveBits"])
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
+function mailAvailable(env){
+  return env.SENDER&&(env.EMAIL||env.GMAIL_CLIENT_ID&&env.GMAIL_CLIENT_SECRET&&env.GMAIL_REFRESH_TOKEN)
+}
+const mailBase64=s=>btoa(String.fromCharCode(...enc.encode(s)))
 async function mail(env,to,subject,body){
-  check(env.EMAIL&&env.SENDER,503)
-  await env.EMAIL.send({from:env.SENDER,to,subject,text:body})
+  check(mailAvailable(env),503)
+  const from=address(env.SENDER)
+  if(env.EMAIL){
+    await env.EMAIL.send({from,to,subject,text:body})
+    return
+  }
+  const oauth=await fetch("https://oauth2.googleapis.com/token",{
+    method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
+    body:new URLSearchParams({client_id:env.GMAIL_CLIENT_ID,client_secret:env.GMAIL_CLIENT_SECRET,
+      refresh_token:env.GMAIL_REFRESH_TOKEN,grant_type:"refresh_token"})
+  })
+  check(oauth.ok,503)
+  const token=(await oauth.json()).access_token
+  check(typeof token==="string"&&token.length>0,503)
+  const message=[`From: ${from}`,`To: ${to}`,`Subject: =?UTF-8?B?${mailBase64(subject)}?=`,
+    "MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",
+    mailBase64(body).match(/.{1,76}/g).join("\r\n")].join("\r\n")
+  const raw=mailBase64(message).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")
+  const sent=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{
+    method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({raw})
+  })
+  check(sent.ok,503)
+  await sent.body?.cancel()
 }
 async function route(req,env){
   const url=new URL(req.url),path=url.pathname,now=Date.now(),db=env.DB
@@ -54,11 +81,12 @@ async function route(req,env){
     catch(e){if(/CHECK constraint|UNIQUE constraint/i.test(e.message))throw new Fault(409);throw e}
   }
   const account=email=>one("SELECT * FROM users WHERE organization_id=? AND email=?",org,email)
-  async function limit(key,max){
-    const row=await one("INSERT INTO throttle VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN until_ms<=? THEN 1 ELSE hits+1 END,until_ms=CASE WHEN until_ms<=? THEN excluded.until_ms ELSE until_ms END RETURNING hits",await hash(key),now+900000,now,now)
+  async function limit(key,max,until=now+900000){
+    const row=await one("INSERT INTO throttle VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN until_ms<=? THEN 1 ELSE hits+1 END,until_ms=CASE WHEN until_ms<=? THEN excluded.until_ms ELSE until_ms END RETURNING hits",await hash(key),until,now,now)
     check(row.hits<=max,429)
     if(crypto.getRandomValues(new Uint8Array(1))[0]<4)await q("DELETE FROM throttle WHERE bucket IN(SELECT bucket FROM throttle WHERE until_ms<? LIMIT 100)",now).run()
   }
+  const emailBudget=()=>limit("mail-outbound",60,(Math.floor(now/86400000)+1)*86400000)
   const publicPaths=["/auth/code","/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
   const root=env.ADMIN_EMAIL?.toLowerCase()
   if(publicPaths.includes(path)){
@@ -69,10 +97,11 @@ async function route(req,env){
     if(path==="/auth/code"){
       const purpose=b.purpose
       check(["signup","bootstrap","reset"].includes(purpose))
-      check(root&&env.EMAIL&&env.SENDER&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
+      check(root&&mailAvailable(env)&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
       if(purpose==="bootstrap"&&(email!==root||u))return {ok:true}
       if(purpose==="reset"&&(!u?.verified_at||u.status!=="ACTIVE"||u.must_change))return {ok:true}
       if(purpose==="signup"&&(email===root||u))return {ok:true}
+      await emailBudget()
       const code=random().slice(0,24)
       const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,code].join(":"))
       await q("INSERT OR REPLACE INTO challenges VALUES(?,?,?,?)",email,purpose,proof,now+600000).run()
@@ -153,6 +182,7 @@ async function route(req,env){
     const email=address(b.email)
     check(email!==root&&!(await account(email)),400)
     const iid=uuid()
+    await emailBudget()
     await mail(env,email,"Business Manager Pro invitation","Open the official Business Manager Pro app and select Sign Up with this email within 48 hours.")
     await atomic(q("INSERT INTO invitations(id,organization_id,email,invited_by,expires_at) VALUES(?,?,?,?,?)",iid,org,email,u.id,new Date(now+172800000).toISOString()),audit(u.id,"invite","invitation",iid))
     return {ok:true}
