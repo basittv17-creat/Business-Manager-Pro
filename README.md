@@ -1,27 +1,47 @@
 # Business Manager Pro
 
-نجی کاروباری استعمال کے لیے Kotlin اور SQLite کا Android پروجیکٹ۔ پیکیج `com.awasigogera.business` اور سورس ورژن `1.0.0` ہے۔ مکمل شرائط [ماسٹر کمانڈ](MASTER_COMMAND.md) میں ہیں۔
+نجی کاروباری استعمال کے لیے Kotlin اور SQLite پر مبنی Android ایپ۔ پیکیج com.awasigogera.business۔ مکمل requirements کے لیے MASTER_COMMAND.md پڑھیں۔
 
-## ابتدائی ترتیب
+## Backend: Cloudflare (dedicated resources)
 
-1. مالک سے پہلے منتظم کا درست Google ای میل حاصل کریں۔ کسی اصلی ای میل، پاس ورڈ، پرائیویٹ کلید یا ٹوکن کو سورس میں شامل نہ کریں۔
-2. مالک کے منظور شدہ Firebase Spark پروجیکٹ میں Google سائن اِن فعال کریں۔ اصل سائننگ سرٹیفکیٹ کے SHA-1 اور SHA-256 کو درست Android پیکیج کے ساتھ رجسٹر کریں۔ OAuth کا Web client ID استعمال کریں۔ بلنگ یا Blaze فعال نہ کریں۔
-3. Firestore کا ڈیفالٹ ڈیٹابیس ابتدا میں بند رسائی کے ساتھ بنائیں۔ مجاز پروجیکٹ منتظم Firebase Console میں `members` مجموعے کے اندر دستاویز کی ID عین تصدیق شدہ Google ای میل رکھے۔ اس کے اندر `email` وہی ای میل، `name` نام، `role` کی قدر `ADMIN`، `active` کی بولین قدر true اور `created` میں موجودہ وقت ملی سیکنڈ میں بطور عدد درج کرے۔ یہ عمل عام ایپ سے ممکن نہیں۔
-4. الگ ٹیسٹ پروجیکٹ میں پہلے قواعد چیک کریں۔ منظوری کے بعد `backend` میں درست اکاؤنٹ اور پراجیکٹ کے ساتھ `firebase deploy --only firestore:rules --project PROJECT_ID` چلائیں۔ یہ مرحلہ خود بخود نہیں چلتا۔ پروڈکشن پر پہلے سے موجود قواعد کا بیک اپ اور جائزہ ضروری ہے۔
-5. بلڈ ماحول میں `BMP_PROJECT_ID`، `BMP_WEB_CLIENT_ID` اور `BMP_FIREBASE_API_KEY` کی درست قدریں فراہم کریں۔ Firebase کلائنٹ کنفیگریشن رسائی کا اختیار نہیں دیتی۔ API پابندیاں اور سرور کے قواعد الگ نافذ رکھیں۔ ایپ میں ان قدروں کے بغیر کاروباری ڈیٹا نہیں کھلتا۔
-6. ضرورت ہو تو اسی مجاز پروجیکٹ میں Drive اور Sheets APIs، کنسنٹ اسکرین اور منظور شدہ صارفین ترتیب دیں۔ ایڈمن کی درخواست پر صرف منتخب کھاتہ نئی فائل میں جاتا ہے۔ `drive.file` اور اکاؤنٹ کی تصدیق کے لیے ای میل کی اجازت مانگی جاتی ہے۔ JSON ایکسپورٹ مقامی مکمل بیک اپ کا متبادل نہیں۔
-7. ملازم کی منظوری کے لیے ایڈمن پینل میں اس کا درست ای میل درج کریں۔ ایپ خود دعوتی ای میل نہیں بھیجتی۔ گوگل پاس ورڈ کی بحالی گوگل کے ذریعے ہوتی ہے۔ رسائی ختم کرنے کے لیے اکاؤنٹ غیر فعال کریں۔ ڈیوائس پر سابقہ ریکارڈ برقرار رہتے ہیں۔ کسی موجودہ ایڈمن کو دوسرا ایڈمن غیر فعال کر سکتا ہے۔
+Firebase اب اس منصوبے کا backend نہیں ہے۔ Business Manager Pro کے لیے الگ Cloudflare وسائل بنائے گئے ہیں:
+- Worker: business-manager-pro-api
+- API base: https://business-manager-pro-api.votingpostermaker.workers.dev
+- D1 database: business-manager-pro-prod
+- D1 database ID: 85194cf9-1be3-41ae-9f9e-da3a6c61924b
+- D1 organization ID: bmp-main
+- Primary region: APAC
 
-## مقامی ڈیٹا اور سنک
+یہ وسائل صرف Business Manager Pro کے ہیں۔ موجودہ voting-poster-referrals Worker اور D1 database کو تبدیل نہ کریں۔
 
-ہر منظور شدہ ای میل کے لیے الگ SQLite فائل ہے۔ پرانی غیر منسوب فائل کسی ملازم کو خودکار طور پر نہیں ملتی۔ آف لائن رسائی پچھلی تصدیق سے زیادہ سے زیادہ ایک گھنٹے تک ہے۔ آف لائن ایڈمن اختیارات بند ہیں۔ اپنے ریکارڈز کی تبدیلی پر نیٹ ورک دستیاب ہونے کے بعد WorkManager دوبارہ کوشش کرتا ہے۔ دوسرے کھاتے میں ایڈمن کی ترمیم کے بعد اسی کھاتے میں Sync now استعمال کریں۔
+## موجودہ ابتدائی backend حالت
 
-ہر کھاتے کا مشترکہ ڈیٹا ایک ورژن والی دستاویز میں جاتا ہے۔ موجودہ حد 750000 بائٹ ہے۔ حد پوری ہونے، کوٹا یا تصادم پر مقامی ڈیٹا محفوظ رہتا ہے۔ دوسرے آلے کی تبدیلی کے ساتھ اختلاف پر پہلے مقامی بیک اپ لیں۔ سرور کی نقل قبول کرنے سے مقامی غیر بھیجی گئی ترامیم بدل جاتی ہیں۔ خودکار مالی انضمام نہیں ہوتا۔ لائسنس یوزرنیم اور پاس ورڈ سنک نہیں ہوتے۔ نوٹس یا نام میں پاس ورڈ نہ لکھیں۔
+- Dedicated D1 database اور ابتدائی tables provisioned ہیں۔
+- Worker API کا ابتدائی version deploy ہے۔
+- ابتدائی routes: health, pending sign-up, email/password login, session logout, initial admin bootstrap, employee approval/deactivation, customer CRUD, admin overview اور audit history۔
+- اصل device/app integration اور end-to-end acceptance tests ابھی باقی ہیں۔
+- Bootstrap secret ابھی configure نہیں کیا گیا اور کوئی Admin account seed نہیں کیا گیا۔ مالک کی تصدیق کے بغیر Admin email یا password فرض نہ کریں۔
+- Email verification/password reset، Google Sign-In، تمام business modules کی sync، secure Android session storage، rate limiting، conflict resolution اور production security review مکمل ہونے تک حقیقی کاروباری معلومات استعمال نہ کریں۔
 
-مقامی بیک اپ اسی انسٹالیشن، صارف اور کلید پر بحال ہوتا ہے۔ ان انسٹال کرنے سے کلید ضائع ہو جاتی ہے۔ حد 32 MiB ہے۔ بحالی سے پہلے پچھلی حالت ایپ کی نجی جگہ میں محفوظ ہوتی ہے۔
+## Authentication اور Admin bootstrap
 
-## جانچ
+1. مالک سے Admin کے لیے درست email کی تصدیق لیں۔ App-specific password استعمال ہوگا؛ Google/Gmail password کبھی نہ مانگیں۔
+2. Admin email سے پہلے pending signup بنے گا، پھر ایک محفوظ one-time bootstrap secret کے ذریعے اسی pending account کو Admin بنایا جائے گا۔
+3. Bootstrap secret صرف Cloudflare Worker secret کے طور پر configure ہو؛ GitHub، app source یا Android BuildConfig میں ہرگز نہ لکھیں۔ Bootstrap کے بعد secret rotate/remove کریں۔
+4. Employee signup pending رہے گا۔ صرف Admin approval کے بعد login ممکن ہوگا۔
+5. Passwords PBKDF2-HMAC-SHA-256 کے per-user salt کے ساتھ hash ہوتے ہیں؛ plaintext password ذخیرہ نہیں ہوتا۔ Sessions opaque random tokens ہیں جن کا hash D1 میں رکھا جاتا ہے۔
 
-JDK 17، Gradle 8.9 اور Android SDK 35 استعمال کریں۔ `gradle :app:testDebugUnitTest :app:lintDebug` سورس اور ٹیسٹ چلاتا ہے۔ GitHub Actions میں Firestore ایمولیٹر الگ استعمال ہوتا ہے۔ Android 14 پر PDF کی جانچ کے لیے صرف ٹیسٹ کوڈ چلتا ہے۔ ان جانچوں سے انسٹالیشن، اصل Google لاگ اِن یا ریلیز سائننگ ثابت نہیں ہوتی۔
+## Android app
 
-اصل استعمال سے پہلے [Firestore](https://firebase.google.com/docs/firestore/quotas)، [Authentication](https://firebase.google.com/docs/auth/limits)، [Sheets](https://developers.google.com/workspace/sheets/api/limits) اور [Drive](https://developers.google.com/workspace/drive/api/guides/quotas) میں موجودہ کوٹا اور پروجیکٹ کا بلنگ درجہ دیکھیں۔ کسی ادا شدہ درجہ پر خودکار منتقلی نہ کریں۔ اصل ملازمین یا صارفین کا ڈیٹا تب تک استعمال نہ کریں جب تک مجاز آلات پر سائن اِن، اختیارات، تنسیخ، دو طرفہ سنک اور بیک اپ کی عملی جانچ مکمل نہ ہو۔
+- SQLite offline-first رہے گا۔ Internet نہ ہونے پر مقامی entry جاری رہے گی۔
+- Android app ابھی Cloudflare Worker کے ساتھ مکمل طور پر integrate نہیں ہوئی؛ موجودہ Firebase-specific Android code کو مرحلہ وار replace کرنا ہوگا۔
+- Local data کو migration کے بغیر reset یا delete نہ کریں۔
+- Final APK صرف تب بنے گا جب تمام Kotlin integration، backend security، role isolation، offline sync، tests اور main branch verification مکمل ہوں۔ AAB نہ بنائیں۔
+
+## Cloudflare local development
+
+Worker source: backend/cloudflare-worker/src/index.js
+Configuration: backend/cloudflare-worker/wrangler.toml
+D1 migrations: backend/cloudflare-worker/migrations/
+
+Production deployment یا secrets میں تبدیلی سے پہلے Cloudflare plan limits، permissions اور security review چیک کریں۔ کوئی paid upgrade یا billing enablement خودکار طور پر نہ کریں۔
