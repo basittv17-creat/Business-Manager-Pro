@@ -25,6 +25,8 @@ jobs:
         with:
           gradle-version: '8.9'
       - run: gradle :app:testDebugUnitTest :app:lintDebug --console=plain
+        env:
+          BMP_ROBOLECTRIC_REPOSITORY: https://maven-central.storage-download.googleapis.com/maven2
       - name: Compile and lint the release variant without packaging
         run: gradle :app:compileReleaseKotlin :app:lintRelease --console=plain
       - run: bash checks/prepare.sh
