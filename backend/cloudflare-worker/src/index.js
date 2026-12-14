@@ -1,126 +1,249 @@
-const ORG_ID = "bmp-main";
-const encoder = new TextEncoder();
-const json = (data, status = 200) => new Response(JSON.stringify(data), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-bootstrap-secret", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" }
-});
-const fail = (message, status = 400) => json({ error: message }, status);
-const hex = bytes => [...new Uint8Array(bytes)].map(x => x.toString(16).padStart(2,"0")).join("");
-async function digest(value) { return hex(await crypto.subtle.digest("SHA-256", encoder.encode(value))); }
-async function passwordHash(password, salt) {
-  const material = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]);
-  return hex(await crypto.subtle.deriveBits({ name:"PBKDF2", salt:encoder.encode(salt), iterations:310000, hash:"SHA-256" }, material, 256));
+const org="bmp-main", enc=new TextEncoder(), uuid=()=>crypto.randomUUID()
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,"0")).join("")
+const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)))
+const hash=async s=>hex(await crypto.subtle.digest("SHA-256",enc.encode(s)))
+function check(v,status=400){if(!v)throw new Fault(status)}
+class Fault extends Error { constructor(status){super();this.status=status} }
+function equal(a,b){
+  if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false
+  let diff=0
+  for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i)
+  return diff===0
 }
-function token() { return crypto.randomUUID() + crypto.randomUUID().replaceAll("-",""); }
-async function body(req) { try { return await req.json(); } catch { return null; } }
-async function audit(db, user, action, targetType, targetId, metadata = {}) {
-  await db.prepare("INSERT INTO audit_logs (id,organization_id,actor_user_id,target_type,target_id,action,metadata_json) VALUES (?,?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(), ORG_ID, user.id, targetType, targetId, action, JSON.stringify(metadata)).run();
+function text(v,max,min=1){check(typeof v==="string"&&v.length>=min&&v.length<=max&&!v.includes("\0"));return v}
+function address(v){
+  const email=text(v,254).trim().toLowerCase()
+  check(/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63}$/.test(email));return email
 }
-async function auth(req, env) {
-  const raw = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i,"");
-  if (!raw) return null;
-  const row = await env.DB.prepare("SELECT s.id AS session_id,s.expires_at,u.id,u.email,u.display_name,u.role,u.status FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.status='ACTIVE' AND u.organization_id=?")
-    .bind(await digest(raw), new Date().toISOString(), ORG_ID).first();
-  return row || null;
+function id(v){check(typeof v==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v));return v}
+function number(n,min=0,max=Number.MAX_SAFE_INTEGER){check(Number.isSafeInteger(n)&&n>=min&&n<=max);return n}
+function credential(v){check(typeof v==="string"&&/^[a-f0-9]{64}$/.test(v));return v}
+// Android first stretches the password with 600k iterations. Only that proof crosses TLS.
+async function derive(proof,salt){
+  const key=await crypto.subtle.importKey("raw",enc.encode(credential(proof)),"PBKDF2",false,["deriveBits"])
+  return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
-function admin(user) { return user?.role === "ADMIN"; }
-async function route(req, env) {
-  if (req.method === "OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-headers":"authorization,content-type,x-bootstrap-secret","access-control-allow-methods":"GET,POST,PATCH,DELETE,OPTIONS"}});
-  const url = new URL(req.url), path = url.pathname;
-  if (req.method === "GET" && path === "/health") return json({ok:true,service:"business-manager-pro-api",version:"0.1.0"});
-  if (req.method === "POST" && path === "/auth/signup") {
-    const b=await body(req); if(!b || typeof b.email!=="string" || typeof b.password!=="string" || typeof b.name!=="string") return fail("Invalid signup details");
-    const email=b.email.trim().toLowerCase(), name=b.name.trim();
-    if(email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length<2 || name.length>100 || b.password.length<10 || b.password.length>128) return fail("Check email, name, and password (10–128 characters)");
-    const exists=await env.DB.prepare("SELECT id FROM users WHERE organization_id=? AND email=?").bind(ORG_ID,email).first();
-    if(exists) return fail("Unable to create account. Check details or contact the administrator.",409);
-    const salt=token(), id=crypto.randomUUID(), hash=await passwordHash(b.password,salt);
-    await env.DB.prepare("INSERT INTO users (id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status) VALUES (?,?,?,?,?,?, 'password','EMPLOYEE','PENDING')")
-      .bind(id,ORG_ID,email,name,hash,salt).run();
-    return json({ok:true,status:"PENDING",message:"Account request submitted. An administrator must approve it before login."},201);
-  }
-  if (req.method === "POST" && path === "/auth/login") {
-    const b=await body(req); if(!b || typeof b.email!=="string" || typeof b.password!=="string") return fail("Invalid credentials",401);
-    const email=b.email.trim().toLowerCase();
-    const u=await env.DB.prepare("SELECT * FROM users WHERE organization_id=? AND email=?").bind(ORG_ID,email).first();
-    if(!u || !u.password_hash || (await passwordHash(b.password,u.password_salt)) !== u.password_hash) return fail("Invalid email or password",401);
-    if(u.status!=="ACTIVE") return fail("Account is awaiting approval or has been disabled",403);
-    const raw=token(), sid=crypto.randomUUID(), expires=new Date(Date.now()+7*86400000).toISOString();
-    await env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(sid,u.id,await digest(raw),expires).run();
-    await audit(env.DB,u,"login","session",sid);
-    return json({token:raw,expiresAt:expires,user:{id:u.id,email:u.email,name:u.display_name,role:u.role}});
-  }
-  const user=await auth(req,env);
-  if (!user && !["/health","/auth/signup","/auth/login","/admin/bootstrap"].includes(path)) return fail("Authentication required",401);
-  if (req.method==="POST" && path==="/auth/logout") {
-    if(!user) return fail("Authentication required",401);
-    await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=?").bind(new Date().toISOString(),user.session_id).run();
-    await audit(env.DB,user,"logout","session",user.session_id);
-    return json({ok:true});
-  }
-  if (req.method==="GET" && path==="/me") return user?json({user:{id:user.id,email:user.email,name:user.display_name,role:user.role}}):fail("Authentication required",401);
-  if (req.method==="POST" && path==="/admin/bootstrap") {
-    if(!env.BOOTSTRAP_SECRET || req.headers.get("x-bootstrap-secret")!==env.BOOTSTRAP_SECRET) return fail("Not found",404);
-    const b=await body(req); if(!b || typeof b.email!=="string") return fail("Email required");
-    const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE organization_id=? AND role='ADMIN'").bind(ORG_ID).first();
-    if(count.n>0) return fail("Admin bootstrap has already been completed",409);
-    const result=await env.DB.prepare("UPDATE users SET role='ADMIN',status='ACTIVE',updated_at=CURRENT_TIMESTAMP WHERE organization_id=? AND email=? AND status='PENDING'")
-      .bind(ORG_ID,b.email.trim().toLowerCase()).run();
-    if(!result.meta.changes) return fail("Sign up with the intended admin email first, then retry bootstrap",404);
-    return json({ok:true,message:"Initial administrator activated. Remove/rotate bootstrap secret immediately."});
-  }
-  if (path.startsWith("/admin/") && path!=="/admin/bootstrap" && !admin(user)) return fail("Administrator access required",403);
-  if (req.method==="GET" && path==="/admin/employees") {
-    const rows=await env.DB.prepare("SELECT id,email,display_name,role,status,created_at FROM users WHERE organization_id=? ORDER BY created_at DESC").bind(ORG_ID).all();
-    return json({employees:rows.results});
-  }
-  if (req.method==="PATCH" && path.startsWith("/admin/employees/")) {
-    const id=decodeURIComponent(path.split("/").pop()), b=await body(req);
-    if(!b || !["ACTIVE","DISABLED"].includes(b.status)) return fail("Invalid status");
-    await env.DB.prepare("UPDATE users SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND role='EMPLOYEE'").bind(b.status,id,ORG_ID).run();
-    await audit(env.DB,user,"employee_"+b.status.toLowerCase(),"user",id);
-    return json({ok:true});
-  }
-  if (req.method==="GET" && path==="/admin/overview") {
-    const rows=await env.DB.prepare("SELECT u.id,u.email,u.display_name,u.status,(SELECT COUNT(*) FROM customers c WHERE c.owner_user_id=u.id AND c.deleted_at IS NULL) AS customers FROM users u WHERE u.organization_id=? ORDER BY u.created_at").bind(ORG_ID).all();
-    return json({employees:rows.results});
-  }
-  if (path==="/customers" && req.method==="GET") {
-    const rows=admin(user)
-      ? await env.DB.prepare("SELECT * FROM customers WHERE organization_id=? AND deleted_at IS NULL ORDER BY updated_at DESC").bind(ORG_ID).all()
-      : await env.DB.prepare("SELECT * FROM customers WHERE organization_id=? AND owner_user_id=? AND deleted_at IS NULL ORDER BY updated_at DESC").bind(ORG_ID,user.id).all();
-    return json({customers:rows.results});
-  }
-  if (path==="/customers" && req.method==="POST") {
-    const b=await body(req); if(!b || typeof b.name!=="string" || !b.name.trim()) return fail("Customer name is required");
-    const id=crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO customers (id,organization_id,owner_user_id,name,phone,address,payload_json) VALUES (?,?,?,?,?,?,?)")
-      .bind(id,ORG_ID,user.id,b.name.trim().slice(0,160),String(b.phone||"").slice(0,40),String(b.address||"").slice(0,500),JSON.stringify(b.extra||{})).run();
-    await audit(env.DB,user,"create","customer",id);
-    return json({ok:true,id},201);
-  }
-  if (path.startsWith("/customers/") && req.method==="PATCH") {
-    const id=decodeURIComponent(path.split("/").pop()), b=await body(req);
-    const result=admin(user)
-      ? await env.DB.prepare("UPDATE customers SET name=?,phone=?,address=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND deleted_at IS NULL").bind(String(b?.name||"").slice(0,160),String(b?.phone||"").slice(0,40),String(b?.address||"").slice(0,500),id,ORG_ID).run()
-      : await env.DB.prepare("UPDATE customers SET name=?,phone=?,address=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND owner_user_id=? AND deleted_at IS NULL").bind(String(b?.name||"").slice(0,160),String(b?.phone||"").slice(0,40),String(b?.address||"").slice(0,500),id,ORG_ID,user.id).run();
-    if(!result.meta.changes) return fail("Record not found or not permitted",404);
-    await audit(env.DB,user,"update","customer",id);
-    return json({ok:true});
-  }
-  if (path.startsWith("/customers/") && req.method==="DELETE") {
-    const id=decodeURIComponent(path.split("/").pop());
-    const result=admin(user)
-      ? await env.DB.prepare("UPDATE customers SET deleted_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND organization_id=? AND deleted_at IS NULL").bind(id,ORG_ID).run()
-      : await env.DB.prepare("UPDATE customers SET deleted_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND organization_id=? AND owner_user_id=? AND deleted_at IS NULL").bind(id,ORG_ID,user.id).run();
-    if(!result.meta.changes) return fail("Record not found or not permitted",404);
-    await audit(env.DB,user,"delete","customer",id);
-    return json({ok:true});
-  }
-  if (req.method==="GET" && path==="/admin/audit") {
-    const rows=await env.DB.prepare("SELECT a.*,u.email AS actor_email FROM audit_logs a JOIN users u ON u.id=a.actor_user_id WHERE a.organization_id=? ORDER BY a.created_at DESC LIMIT 500").bind(ORG_ID).all();
-    return json({events:rows.results});
-  }
-  return fail("Route not found",404);
+async function mail(env,to,subject,body){
+  check(env.EMAIL&&env.SENDER,503)
+  await env.EMAIL.send({from:env.SENDER,to,subject,text:body})
 }
-export default { async fetch(req,env) { try { return await route(req,env); } catch(e) { return json({error:"Internal server error"},500); } } };
+async function route(req,env){
+  const url=new URL(req.url),path=url.pathname,now=Date.now(),db=env.DB
+  check(url.protocol==="https:"&&!req.headers.has("Origin"),403)
+  if(path==="/health"&&req.method==="GET"){
+    const ready=await db.prepare("SELECT 1 AS ok FROM organizations WHERE id=?").bind(org).first()
+    check(ready?.ok,503)
+    return {ok:true,version:"1.0.0",service:"business-manager-pro-api"}
+  }
+  check(req.method==="POST",405)
+  check(req.headers.get("content-type")?.split(";")[0]==="application/json",415)
+  const length=Number(req.headers.get("content-length"))
+  check(length>0&&length<=65536,413)
+  const raw=await req.arrayBuffer()
+  check(raw.byteLength===length,413)
+  let b
+  try{ b=JSON.parse(new TextDecoder().decode(raw)) }catch{throw new Fault(400)}
+  check(b&&typeof b==="object"&&!Array.isArray(b))
+  const q=(sql,...args)=>db.prepare(sql).bind(...args)
+  const one=(...args)=>q(...args).first()
+  const all=async(...args)=>(await q(...args).all()).results
+  const audit=(actor,action,type,target)=>q("INSERT INTO audit_logs(id,organization_id,actor_user_id,action,target_type,target_id) VALUES(?,?,?,?,?,?)",uuid(),org,actor,action,type,target)
+  const guard=()=>q("INSERT INTO assertions(n) VALUES(changes())")
+  async function atomic(...list){
+    try{await db.batch([...list,q("DELETE FROM assertions")])}
+    catch(e){if(/CHECK constraint|UNIQUE constraint/i.test(e.message))throw new Fault(409);throw e}
+  }
+  const account=email=>one("SELECT * FROM users WHERE organization_id=? AND email=?",org,email)
+  async function limit(key,max){
+    const row=await one("INSERT INTO throttle VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=CASE WHEN until_ms<=? THEN 1 ELSE hits+1 END,until_ms=CASE WHEN until_ms<=? THEN excluded.until_ms ELSE until_ms END RETURNING hits",await hash(key),now+900000,now,now)
+    check(row.hits<=max,429)
+    if(crypto.getRandomValues(new Uint8Array(1))[0]<4)await q("DELETE FROM throttle WHERE bucket IN(SELECT bucket FROM throttle WHERE until_ms<? LIMIT 100)",now).run()
+  }
+  const publicPaths=["/auth/code","/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
+  const root=env.ADMIN_EMAIL?.toLowerCase()
+  if(publicPaths.includes(path)){
+    await limit("ip:"+(req.headers.get("cf-connecting-ip")||"local"),60)
+    const email=address(b.email)
+    await limit(path+":"+email,path==="/auth/code"?4:10)
+    const u=await account(email)
+    if(path==="/auth/code"){
+      const purpose=b.purpose
+      check(["signup","bootstrap","reset"].includes(purpose))
+      check(root&&env.EMAIL&&env.SENDER&&env.BOOTSTRAP_SECRET?.length>=32,503)
+      const code=random().slice(0,24)
+      const proof=await hash([env.BOOTSTRAP_SECRET,purpose,email,code].join(":"))
+      await q("INSERT OR REPLACE INTO challenges VALUES(?,?,?,?)",email,purpose,proof,now+600000).run()
+      await mail(env,email,"Business Manager Pro • "+purpose,"Your one-time verification code expires in 10 minutes. Never share it.\n"+code)
+      return {ok:true}
+    }
+    if(path.endsWith("/login")){
+      const actual=await derive(b.proof,u?.password_salt||random())
+      check(equal(actual,u?.password_hash)&&u.status==="ACTIVE"&&u.verified_at&&
+        (u.role==="ADMIN")===(path==="/admin/login"),401)
+      return issue(u)
+    }
+    const purpose=path==="/admin/bootstrap"?"bootstrap":path==="/auth/reset"?"reset":"signup"
+    check(root&&env.BOOTSTRAP_SECRET?.length>=32,503)
+    const proof=await hash([env.BOOTSTRAP_SECRET,purpose,email,text(b.code,24,24)].join(":"))
+    const consumed=await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=? AND expires>?",email,purpose,proof,now).run()
+    check(consumed.meta.changes===1,401)
+    const salt=random(),digest=await derive(b.proof,salt)
+    if(purpose==="reset"){
+      if(u?.verified_at&&u.status==="ACTIVE")await updatePassword(u,digest,salt,"reset")
+      return {ok:true}
+    }
+    const admin=purpose==="bootstrap"
+    check((email===root)===admin,403)
+    if(u)return {ok:true}
+    const name=text(b.name,100,2).trim(); check(name.length>=2)
+    const invited=!admin&&await one("SELECT id FROM invitations WHERE organization_id=? AND email=? AND status='PENDING' AND expires_at>? LIMIT 1",org,email,new Date().toISOString())
+    const uid=uuid()
+    await atomic(q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      uid,org,email,name,digest,salt,admin?"ADMIN":"EMPLOYEE",admin||invited?"ACTIVE":"PENDING",now,admin?1:0),
+      q("UPDATE invitations SET status='USED' WHERE organization_id=? AND email=? AND status='PENDING'",org,email),audit(uid,purpose,"user",uid))
+    return {ok:true}
+  }
+  async function updatePassword(u,digest,salt,action){
+    await atomic(q("UPDATE users SET password_hash=?,password_salt=?,must_change=0,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND generation=? AND status='ACTIVE'",digest,salt,u.id,org,u.generation),guard(),
+      q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",u.id),audit(u.id,action,"user",u.id))
+  }
+  async function issue(u,previous){
+    const token=random(),refresh=random(),sid=uuid()
+    const list=previous?[q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE id=? AND revoked_at IS NULL",previous),guard()]:[]
+    await atomic(...list,q("INSERT INTO sessions(id,user_id,token_hash,expires_at,refresh_hash,refresh_until,generation) SELECT ?,id,?,?,?,?,generation FROM users WHERE id=? AND status='ACTIVE' AND generation=?",
+      sid,await hash(token),new Date(now+600000).toISOString(),await hash(refresh),now+7*86400000,u.id,u.generation),guard(),audit(u.id,previous?"refresh":"login","session",sid))
+    return {token,refresh,email:u.email,admin:u.role==="ADMIN",change:!!u.must_change}
+  }
+  const rotating=path==="/auth/refresh"
+  if(rotating)await limit("refresh:"+(req.headers.get("cf-connecting-ip")||"local"),150)
+  const key=rotating?b.refresh:req.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
+  check(typeof key==="string"&&key.length===64,401)
+  const u=await one("SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=? AND u.status='ACTIVE' AND u.verified_at IS NOT NULL AND s.revoked_at IS NULL AND s.generation=u.generation AND "+
+      (rotating?"s.refresh_hash=? AND s.refresh_until>?":"s.token_hash=? AND s.expires_at>?"),org,await hash(key),rotating?now:new Date(now).toISOString())
+  check(u,401)
+  if(rotating)return issue(u,u.sid)
+  if(path==="/auth/logout"){
+    await atomic(q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE id=?",u.sid),audit(u.id,"logout","session",u.sid))
+    return {ok:true}
+  }
+  if(path==="/auth/change"){
+    await limit("change:"+u.id,8)
+    check(equal(await derive(b.current,u.password_salt),u.password_hash)&&!equal(b.current,b.proof),400)
+    const salt=random()
+    await updatePassword(u,await derive(b.proof,salt),salt,"change-password")
+    return {ok:true}
+  }
+  check(!u.must_change,403)
+  if(path==="/me")return {email:u.email,admin:u.role==="ADMIN",change:false}
+  const admin=u.role==="ADMIN"
+  if(path.startsWith("/admin/"))check(admin,403)
+  const offset=number(b.offset??0,0,1000000)
+  if(path==="/admin/overview")return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
+  if(path==="/admin/audit")return {events:await all("SELECT a.action,a.target_type,a.target_id,a.created_at,u.email actor FROM audit_logs a JOIN users u ON a.actor_user_id=u.id WHERE a.organization_id=? ORDER BY a.rowid DESC LIMIT 100 OFFSET ?",org,offset)}
+  if(path==="/admin/invite"){
+    const email=address(b.email)
+    check(email!==root&&!(await account(email)),400)
+    const iid=uuid()
+    await mail(env,email,"Business Manager Pro invitation","Open the official Business Manager Pro app and select Sign Up with this email within 48 hours.")
+    await atomic(q("INSERT INTO invitations(id,organization_id,email,invited_by,expires_at) VALUES(?,?,?,?,?)",iid,org,email,u.id,new Date(now+172800000).toISOString()),audit(u.id,"invite","invitation",iid))
+    return {ok:true}
+  }
+  if(path==="/admin/status"){
+    const target=await account(address(b.email))
+    check(target?.role==="EMPLOYEE"&&target.verified_at&&["ACTIVE","DISABLED"].includes(b.status))
+    await atomic(q("UPDATE users SET status=?,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND role='EMPLOYEE'",b.status,target.id,org),guard(),
+      q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",target.id),audit(u.id,b.status,"user",target.id))
+    return {ok:true}
+  }
+  const email=address(b.owner)
+  check(admin||email===u.email,403)
+  const owner=email===u.email?u:await account(email)
+  check(owner?.verified_at,403)
+  const scope=[org,owner.id]
+  const rev=(await one("SELECT revision FROM cursors WHERE org=? AND owner=?",...scope))?.revision||0
+  if(path==="/sync/pull"||path==="/customers"){
+    const rows=await all("SELECT r.uuid,r.local_id,r.version,r.deleted,r.payload,r.updated,c.email creator,a.email actor FROM records r JOIN users c ON c.id=r.created_by JOIN users a ON a.id=r.updated_by WHERE r.org=? AND r.owner=? "+(path==="/customers"?"AND r.kind='Customer' AND r.deleted=0 ":"")+"ORDER BY r.local_id LIMIT 50 OFFSET ?",...scope,offset)
+    return {revision:rev,rows}
+  }
+  check(path==="/sync/push",404)
+  const op=id(b.op),record=id(b.uuid),local=number(b.local,1),base=number(b.version),cursor=number(b.cursor)
+  const fingerprint=await hash(JSON.stringify([record,local,base,cursor,b.data]))
+  const seen=await one("SELECT revision,fingerprint FROM operations WHERE org=? AND owner=? AND op=?",...scope,op)
+  if(seen){check(seen.fingerprint===fingerprint,409);return {revision:seen.revision}}
+  check(rev===cursor,409)
+  const prev=await one("SELECT * FROM records WHERE org=? AND owner=? AND uuid=?",...scope,record)
+  check((prev?.version||0)===base&&(!prev||(!prev.deleted&&prev.local_id===local)),409)
+  const deleted=b.data===null
+  check(!deleted||prev)
+  const row=deleted?JSON.parse(prev.payload):b.data
+  validate(row,local)
+  check(!prev||prev.kind===row.kind)
+  const linked=await all("SELECT payload FROM records WHERE org=? AND owner=? AND deleted=0 AND local_id!=? AND (local_id IN(?,?,?,?) OR json_extract(payload,'$.party')=? OR json_extract(payload,'$.bill')=? OR json_extract(payload,'$.vendor')=? OR json_extract(payload,'$.stock')=? OR json_extract(payload,'$.bill')=? OR json_extract(payload,'$.stock')=?)",...scope,local,...["party","bill","vendor","stock"].map(k=>String(row[k]||0)),...Array(4).fill(String(local)),row.bill||"0",row.stock||"0")
+  validateLinks(row,deleted,linked.map(r=>JSON.parse(r.payload)))
+  const payload=JSON.stringify(row)
+  const status=deleted?"delete":base?"update":"create"
+  await atomic(q("INSERT INTO cursors(org,owner,revision) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND status='ACTIVE' AND generation=?) ON CONFLICT(org,owner) DO UPDATE SET revision=excluded.revision WHERE revision=?",...scope,rev+1,u.id,u.generation,rev),guard(),
+    q("INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(org,owner,uuid) DO UPDATE SET version=excluded.version,deleted=excluded.deleted,payload=excluded.payload,updated=excluded.updated,updated_by=excluded.updated_by WHERE records.version=?",...scope,record,local,row.kind,payload,base+1,deleted?1:0,u.id,u.id,now,now,base),guard(),
+    q("INSERT INTO operations VALUES(?,?,?,?,?)",...scope,op,fingerprint,rev+1),audit(u.id,status,row.kind,record))
+  return {revision:rev+1}
+}
+function validate(r,local){
+  const keys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
+  check(r&&Object.keys(r).every(k=>keys.includes(k)&&typeof r[k]==="string"))
+  check(r.id===String(local)&&["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt","Settings"].includes(r.kind))
+  for(const k of ["party","bill","vendor","stock","created","updated","qty","cost","price","paid"]){
+    if(["party","bill","vendor","stock"].includes(k)&&r[k]===undefined)continue
+    check(/^(0|[1-9]\d{0,15})$/.test(r[k]))
+    number(+r[k],k==="qty"?1:0,k==="qty"?100000:["price","paid","cost"].includes(k)?999999999999:undefined)
+  }
+  for(const k of ["date","start","expiry"]){
+    if(k!=="date"&&r[k]==="")continue
+    check(/^\d{4}-\d\d-\d\d$/.test(r[k])&&Number.isFinite(Date.parse(r[k]))&&new Date(r[k]).toISOString().slice(0,10)===r[k])
+  }
+  check(!r.expiry||(r.expiry>=r.start&&r.expiry>=r.date))
+  text(r.method,80)
+  text(r.name,160,0)
+  if(!["Payment","Receipt"].includes(r.kind))check(r.name.trim())
+  for(const [k,n] of Object.entries({phone:60,notes:3000,ref:150,address:500}))text(r[k],n,0)
+  if(r.kind!=="Sale")check(!r.vendor&&!r.stock)
+  if(!["Stock","Sale"].includes(r.kind))check(!r.party)
+  check(!!r.bill===["Payment","Receipt"].includes(r.kind))
+  if(["Payment","Receipt","Expense"].includes(r.kind))check(+r.price>0)
+}
+function validateLinks(r,deleted,others){
+  const find=key=>others.find(t=>t.id===key)
+  const children=others.filter(t=>[t.bill,t.vendor,t.stock,t.party].includes(r.id))
+  if(deleted){check(!children.length,409);return}
+  const total=x=>x.kind==="Stock"?x.qty*x.cost:+x.price
+  const paid=x=>others.filter(y=>y.bill===x.id).reduce((n,y)=>n+Number(y.price),Number(x.paid))
+  if(r.vendor)check(find(r.vendor)?.kind==="Vendor")
+  if(r.kind==="Sale"){
+    check(find(r.party)?.kind==="Customer")
+    if(r.stock){
+      const s=find(r.stock)
+      check(s?.kind==="Stock"&&s.date<=r.date&&(!s.expiry||r.date<=s.expiry))
+      check(others.filter(t=>t.stock===r.stock).length<+s.qty,409)
+    }
+  }
+  if(r.kind==="Stock"){
+    check(r.party?find(r.party)?.kind==="Vendor":+r.paid===total(r))
+    check(children.filter(t=>t.stock===r.id).length<=+r.qty)
+    check(children.every(t=>t.date>=r.date&&(!t.stock||!r.expiry||t.date<=r.expiry)))
+  }
+  if(["Sale","Stock"].includes(r.kind))check(total(r)<=999999999999&&paid(r)<=total(r)&&children.every(t=>t.date>=r.date))
+  if(r.bill){
+    const parent=find(r.bill)
+    check(parent?.kind===(r.kind==="Receipt"?"Sale":"Stock")&&parent.party&&r.date>=parent.date)
+    check(paid(parent)+Number(r.price)<=total(parent),409)
+    check(!others.some(t=>t.bill===r.bill&&t.price===r.price&&t.date===r.date&&t.method===r.method&&t.ref===r.ref),409)
+  }
+}
+export default {async fetch(req,env){
+  let status=200,data
+  try{data=await route(req,env)}
+  catch(e){
+    status=e instanceof Fault?e.status:/quota|limit exceeded/i.test(e.message)?429:503
+    data={error:status===409?"Conflict":status===429?"Retry later":"Request unavailable"}
+  }
+  return Response.json(data,{status,headers:{"cache-control":"no-store","x-content-type-options":"nosniff"}})
+}}
