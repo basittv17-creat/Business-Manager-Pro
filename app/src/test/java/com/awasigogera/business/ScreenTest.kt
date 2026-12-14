@@ -99,11 +99,13 @@ class ScreenTest {
             assertEquals(0L,a.book.due(a.book.of(Kind.Sale).single()))
         } finally { controller.pause().stop().destroy() }
     }
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun documentPagesAndCsv() {
         val output=java.io.ByteArrayOutputStream()
         val selected=android.print.PageRange(1,1)
         val pages=pdf(List(120) { "Entry $it" },output,arrayOf(selected))
         assertEquals(listOf(selected),pages.toList())
+        assertEquals("%PDF",output.toByteArray().take(4).toByteArray().decodeToString())
         assertEquals("\"'=1+1\"",csv("=1+1"))
         assertEquals("\"a\"\"b\"",csv("a\"b"))
     }
