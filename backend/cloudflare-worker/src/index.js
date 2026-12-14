@@ -23,36 +23,48 @@ async function derive(proof,salt){
   const key=await crypto.subtle.importKey("raw",enc.encode(credential(proof)),"PBKDF2",false,["deriveBits"])
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
-function mailAvailable(env){
-  return env.SENDER&&(env.EMAIL||env.GMAIL_CLIENT_ID&&env.GMAIL_CLIENT_SECRET&&env.GMAIL_REFRESH_TOKEN)
+let googleKeys
+function base64url(part){
+  check(/^[A-Za-z0-9_-]+$/.test(part),401)
+  try{return Uint8Array.from(atob(part.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0))}
+  catch{throw new Fault(401)}
 }
-const mailBase64=s=>btoa(String.fromCharCode(...enc.encode(s)))
-async function mail(env,to,subject,body){
-  check(mailAvailable(env),503)
-  const from=address(env.SENDER)
-  if(env.EMAIL){
-    await env.EMAIL.send({from,to,subject,text:body})
-    return
+function jwtPart(part){
+  try{return JSON.parse(new TextDecoder().decode(base64url(part)))}
+  catch{throw new Fault(401)}
+}
+async function verifiedGoogle(token,email,env,now){
+  check(env.GOOGLE_CLIENT_ID,503)
+  const parts=text(token,8192).split(".")
+  check(parts.length===3,401)
+  const header=jwtPart(parts[0]), claims=jwtPart(parts[1])
+  check(header?.alg==="RS256"&&typeof header.kid==="string",401)
+  const seconds=Math.floor(now/1000)
+  check(claims?.aud===env.GOOGLE_CLIENT_ID&&["accounts.google.com","https://accounts.google.com"].includes(claims.iss)&&
+    claims.email_verified===true&&typeof claims.email==="string"&&claims.email.toLowerCase()===email&&email.endsWith("@gmail.com")&&
+    typeof claims.sub==="string"&&claims.sub.length>0&&claims.sub.length<=255&&
+    Number.isSafeInteger(claims.exp)&&claims.exp>seconds&&Number.isSafeInteger(claims.iat)&&claims.iat>=seconds-600&&claims.iat<=seconds+30,401)
+  if(!googleKeys||googleKeys.expires<=now){
+    const response=await fetch("https://www.googleapis.com/oauth2/v3/certs",{redirect:"error",signal:AbortSignal.timeout(5000)})
+    check(response.ok,503)
+    const {keys}=await response.json()
+    check(Array.isArray(keys),503)
+    const age=Number(/max-age=(\d+)/i.exec(response.headers.get("cache-control")||"")?.[1]||60)
+    googleKeys={keys,expires:now+Math.min(age,3600)*1000}
   }
-  const oauth=await fetch("https://oauth2.googleapis.com/token",{
-    method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
-    body:new URLSearchParams({client_id:env.GMAIL_CLIENT_ID,client_secret:env.GMAIL_CLIENT_SECRET,
-      refresh_token:env.GMAIL_REFRESH_TOKEN,grant_type:"refresh_token"})
-  })
-  check(oauth.ok,503)
-  const token=(await oauth.json()).access_token
-  check(typeof token==="string"&&token.length>0,503)
-  const message=[`From: ${from}`,`To: ${to}`,`Subject: =?UTF-8?B?${mailBase64(subject)}?=`,
-    "MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",
-    mailBase64(body).match(/.{1,76}/g).join("\r\n")].join("\r\n")
-  const raw=mailBase64(message).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"")
-  const sent=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send",{
-    method:"POST",redirect:"error",signal:AbortSignal.timeout(5000),
-    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
-    body:JSON.stringify({raw})
-  })
-  check(sent.ok,503)
-  await sent.body?.cancel()
+  const jwk=googleKeys.keys.find(key=>key.kid===header.kid&&key.kty==="RSA"&&key.alg==="RS256"&&key.use==="sig")
+  check(jwk,401)
+  const algorithm={name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"}
+  const key=await crypto.subtle.importKey("jwk",jwk,algorithm,false,["verify"])
+  check(await crypto.subtle.verify(algorithm,key,base64url(parts[2]),enc.encode(parts.slice(0,2).join("."))),401)
+  return {subject:claims.sub,hash:await hash(token),expires:claims.exp*1000}
+}
+const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
+const kinds=["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt"]
+function reviewRecord(payload){
+  const row=JSON.parse(payload)
+  const keys=row.kind==="Settings"?["kind","currency","days"]:recordKeys
+  return Object.fromEntries(keys.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]]))
 }
 async function route(req,env){
   const url=new URL(req.url),path=url.pathname,now=Date.now(),db=env.DB
@@ -86,32 +98,17 @@ async function route(req,env){
     check(row.hits<=max,429)
     if(crypto.getRandomValues(new Uint8Array(1))[0]<4)await q("DELETE FROM throttle WHERE bucket IN(SELECT bucket FROM throttle WHERE until_ms<? LIMIT 100)",now).run()
   }
-  const emailBudget=()=>limit("mail-outbound",60,(Math.floor(now/86400000)+1)*86400000)
-  const publicPaths=["/auth/code","/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
+  if(path==="/auth/config"){
+    check(env.GOOGLE_CLIENT_ID,503)
+    return {googleClientId:env.GOOGLE_CLIENT_ID}
+  }
+  const publicPaths=["/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
   const root=env.ADMIN_EMAIL?.toLowerCase()
   if(publicPaths.includes(path)){
     await limit("ip:"+(req.headers.get("cf-connecting-ip")||"local"),60)
     const email=address(b.email)
-    await limit(path+":"+email,path==="/auth/code"?4:10)
+    await limit(path+":"+email,10)
     const u=await account(email)
-    if(path==="/auth/code"){
-      const purpose=b.purpose
-      check(["signup","bootstrap","reset"].includes(purpose))
-      check(root&&mailAvailable(env)&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
-      if(purpose==="bootstrap"&&(email!==root||u))return {ok:true}
-      if(purpose==="reset"&&(!u?.verified_at||u.status!=="ACTIVE"||u.must_change))return {ok:true}
-      if(purpose==="signup"&&(email===root||u))return {ok:true}
-      await emailBudget()
-      const code=random().slice(0,24)
-      const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,code].join(":"))
-      await q("INSERT OR REPLACE INTO challenges VALUES(?,?,?,?)",email,purpose,proof,now+600000).run()
-      try{
-        await mail(env,email,"Business Manager Pro • "+purpose,"Your one-time verification code expires in 10 minutes. Never share it.\n"+code)
-      }catch{
-        await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=?",email,purpose,proof).run()
-      }
-      return {ok:true}
-    }
     if(path.endsWith("/login")){
       const actual=await derive(b.proof,u?.password_salt||random())
       check(equal(actual,u?.password_hash)&&u.status==="ACTIVE"&&u.verified_at&&
@@ -124,25 +121,26 @@ async function route(req,env){
     const name=purpose==="reset"?null:text(b.name,100,2).trim()
     if(purpose!=="reset")check(name.length>=2)
     credential(b.proof)
-    const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,text(b.code,24,24)].join(":"))
-    const consumed=await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=? AND expires>?",email,purpose,proof,now).run()
-    check(consumed.meta.changes===1,401)
+    const google=await verifiedGoogle(b.googleToken,email,env,now)
+    if(purpose!=="reset")check((email===root)===admin,403)
+    if(purpose==="reset")check(u?.verified_at&&u.status==="ACTIVE"&&!u.must_change&&(!u.google_subject||u.google_subject===google.subject),401)
+    else check(!u,409)
+    const consumed=q("INSERT INTO google_verifications(token_hash,expires) VALUES(?,?)",google.hash,google.expires)
+    const cleanup=q("DELETE FROM google_verifications WHERE expires<=?",now)
     const salt=random(),digest=await derive(b.proof,salt)
     if(purpose==="reset"){
-      if(u?.verified_at&&u.status==="ACTIVE"&&!u.must_change)await updatePassword(u,digest,salt,"reset")
+      await updatePassword(u,digest,salt,"reset",google.subject,[consumed,cleanup])
       return {ok:true}
     }
-    check((email===root)===admin,403)
-    if(u)return {ok:true}
     const invited=!admin&&await one("SELECT id FROM invitations WHERE organization_id=? AND email=? AND status='PENDING' AND expires_at>? LIMIT 1",org,email,new Date().toISOString())
     const uid=uuid()
-    await atomic(q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      uid,org,email,name,digest,salt,admin?"ADMIN":"EMPLOYEE",admin||invited?"ACTIVE":"PENDING",now,admin?1:0),
+    await atomic(consumed,cleanup,q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,role,status,verified_at,must_change,google_subject) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      uid,org,email,name,digest,salt,admin?"ADMIN":"EMPLOYEE",admin||invited?"ACTIVE":"PENDING",now,admin?1:0,google.subject),
       q("UPDATE invitations SET status='USED' WHERE organization_id=? AND email=? AND status='PENDING'",org,email),audit(uid,purpose,"user",uid))
-    return {ok:true}
+    return {ok:true,pending:!admin&&!invited}
   }
-  async function updatePassword(u,digest,salt,action){
-    await atomic(q("UPDATE users SET password_hash=?,password_salt=?,must_change=0,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND generation=? AND status='ACTIVE'",digest,salt,u.id,org,u.generation),guard(),
+  async function updatePassword(u,digest,salt,action,subject=null,first=[]){
+    await atomic(...first,q("UPDATE users SET password_hash=?,password_salt=?,google_subject=coalesce(google_subject,?),must_change=0,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND generation=? AND status='ACTIVE'",digest,salt,subject,u.id,org,u.generation),guard(),
       q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",u.id),audit(u.id,action,"user",u.id))
   }
   async function issue(u,previous){
@@ -175,34 +173,45 @@ async function route(req,env){
   check(!u.must_change,403)
   const admin=u.role==="ADMIN"
   if(path.startsWith("/admin/"))check(admin,403)
+  if(path.startsWith("/owner/"))check(admin&&u.email===root,403)
   const offset=number(b.offset??0,0,1000000)
-  if(path==="/admin/overview")return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
-  if(path==="/admin/audit")return {events:await all("SELECT a.action,a.target_type,a.target_id,a.created_at,u.email actor FROM audit_logs a JOIN users u ON a.actor_user_id=u.id WHERE a.organization_id=? ORDER BY a.rowid DESC LIMIT 100 OFFSET ?",org,offset)}
-  if(path==="/admin/invite"){
-    const email=address(b.email)
-    check(email!==root&&!(await account(email)),400)
-    const iid=uuid()
-    await emailBudget()
-    await mail(env,email,"Business Manager Pro invitation","Open the official Business Manager Pro app and select Sign Up with this email within 48 hours.")
-    await atomic(q("INSERT INTO invitations(id,organization_id,email,invited_by,expires_at) VALUES(?,?,?,?,?)",iid,org,email,u.id,new Date(now+172800000).toISOString()),audit(u.id,"invite","invitation",iid))
-    return {ok:true}
+  if(path==="/admin/overview"){
+    if(offset===0)await audit(u.id,"review-employees","organization",org).run()
+    return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales,(SELECT max(updated) FROM records WHERE org=u.organization_id AND owner=u.id) last_sync FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? AND u.role='EMPLOYEE' GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
   }
-  if(path==="/admin/status"){
+  if(path==="/admin/records"){
+    const employee=await account(address(b.employee))
+    check(employee?.role==="EMPLOYEE"&&employee.verified_at,403)
+    const kind=b.kind??""
+    check(["","Settings",...kinds].includes(kind))
+    const search=text(b.search??"",120,0).toLowerCase()
+    const from=b.from??"",to=b.to??""
+    for(const date of [from,to])check(typeof date==="string"&&(date===""||/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date))
+    check(!from||!to||from<=to)
+    const rows=await all(`SELECT payload FROM records WHERE org=? AND owner=? AND deleted=0
+      AND (?='' OR kind=?)
+      AND (?='' OR instr(lower(coalesce(json_extract(payload,'$.name'),'')||' '||coalesce(json_extract(payload,'$.phone'),'')||' '||
+        coalesce(json_extract(payload,'$.address'),'')||' '||coalesce(json_extract(payload,'$.ref'),'')||' '||local_id),?)>0)
+      AND (?='' OR json_extract(payload,'$.date')>=?) AND (?='' OR json_extract(payload,'$.date')<=?)
+      ORDER BY local_id DESC LIMIT 51 OFFSET ?`,org,employee.id,kind,kind,search,search,from,from,to,to,offset)
+    await audit(u.id,"review-records","employee",employee.id).run()
+    return {rows:rows.slice(0,50).map(r=>reviewRecord(r.payload)),more:rows.length>50}
+  }
+  if(path==="/owner/status"){
     const target=await account(address(b.email))
     check(target?.role==="EMPLOYEE"&&target.verified_at&&["ACTIVE","DISABLED"].includes(b.status))
     await atomic(q("UPDATE users SET status=?,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND role='EMPLOYEE'",b.status,target.id,org),guard(),
       q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",target.id),audit(u.id,b.status,"user",target.id))
     return {ok:true}
   }
-  const email=address(b.owner)
-  check(admin||email===u.email,403)
-  const owner=email===u.email?u:await account(email)
-  check(owner?.verified_at,403)
   if(path==="/export"){
-    check(admin&&["sheets","drive"].includes(b.format),403)
-    await audit(u.id,"export-"+b.format,"user",owner.id).run()
+    check(address(b.owner)===u.email&&["sheets","drive"].includes(b.format),403)
+    await audit(u.id,"export-"+b.format,"user",u.id).run()
     return {ok:true}
   }
+  check(["/sync/push","/sync/pull","/customers"].includes(path),404)
+  check(address(b.owner)===u.email,403)
+  const owner=u
   const scope=[org,owner.id]
   const rev=(await one("SELECT revision FROM cursors WHERE org=? AND owner=?",...scope))?.revision||0
   if(path==="/sync/pull"||path==="/customers"){
@@ -236,8 +245,7 @@ async function route(req,env){
   return {revision:rev+1}
 }
 function validate(r,local){
-  const keys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
-  check(r&&Object.keys(r).every(k=>keys.includes(k)&&typeof r[k]==="string"))
+  check(r&&Object.keys(r).every(k=>recordKeys.includes(k)&&typeof r[k]==="string"))
   check(r.id===String(local)&&["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt","Settings"].includes(r.kind))
   for(const k of ["party","bill","vendor","stock","created","updated","qty","cost","price","paid"]){
     if(["party","bill","vendor","stock"].includes(k)&&r[k]===undefined)continue

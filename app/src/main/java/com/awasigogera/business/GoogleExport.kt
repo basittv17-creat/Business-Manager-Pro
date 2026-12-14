@@ -9,11 +9,11 @@ import javax.net.ssl.HttpsURLConnection
 import org.json.*
 
 fun MainActivity.authorizeExport(sheet:Boolean) {
-    val u=user?.takeIf { it.admin && cloud.online }?:return
+    val u=user?.takeIf { it.email==owner }?:return
     confirm("Export $owner to ${u.email}? This creates a new private "+(if(sheet) "spreadsheet." else "Drive JSON export.")+" No credentials are included.") {
         sheetRequested=sheet
         val request=AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file"),Scope("email"))).build()
+            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file"),Scope("https://www.googleapis.com/auth/userinfo.email"))).build()
         GoogleIdentity.getAuthorizationClient(this).authorize(request).addOnSuccessListener(this) {
             if(it.hasResolution()) {
                 try { startIntentSenderForResult(requireNotNull(it.pendingIntent).intentSender,52,null,0,0,0) }
@@ -27,7 +27,7 @@ fun MainActivity.googleResult(intent:Intent) {
         .onSuccess { sendReport(it.accessToken) }.onFailure { toast("Export cancelled") }
 }
 private fun MainActivity.sendReport(token:String?) {
-    val u=user?.takeIf { it.admin }?:return
+    val u=user?.takeIf { it.email==owner }?:return
     if(token==null) return
     val sheet=sheetRequested
     val rows=book.rows
@@ -48,22 +48,36 @@ private fun MainActivity.sendReport(token:String?) {
                 return JSONObject(http.inputStream.bufferedReader().use { it.readText() })
             } finally { http.disconnect() }
         }
-        require(cloud.resume()?.admin==true && cloud.online)
-        require(api("https://www.googleapis.com/oauth2/v3/userinfo").getString("email")==u.email) { "Use the approved admin account" }
+        val verified=cloud.resume()
+        require(verified?.email==u.email && cloud.online && !verified.change)
+        val account=api("https://www.googleapis.com/oauth2/v3/userinfo")
+        require(account.getBoolean("email_verified") && account.getString("email").equals(u.email,ignoreCase=true)) {
+            "Authorize the same Gmail address used by this workspace"
+        }
         cloud.exportAudit(scope,sheet)
         val name="Business Manager Pro "+today()
         if(sheet) {
-            val data=JSONArray()
-            fun row(columns:List<String>) {
+            val tabs=JSONArray()
+            val groups=linkedMapOf(
+                "Customers" to setOf(Kind.Customer),"Vendors" to setOf(Kind.Vendor),
+                "Stock" to setOf(Kind.Stock),"Sales" to setOf(Kind.Sale),"Expenses" to setOf(Kind.Expense),
+                "Purchases" to setOf(Kind.Stock),"Transactions" to setOf(Kind.Receipt,Kind.Payment)
+            )
+            fun row(columns:List<String>):JSONObject {
                 val values=JSONArray()
                 for(cell in columns) values.put(JSONObject().put("userEnteredValue",JSONObject().put("stringValue",cell)))
-                data.put(JSONObject().put("values",values))
+                return JSONObject().put("values",values)
             }
-            row(listOf("ID","Type","Name","Date","Amount","Initial paid","Account ID","Reference"))
-            rows.forEach { row(listOf(it.code,it.kind.name,it.name,it.date,decimal(it.total),decimal(it.paid),it.party.toString(),it.ref)) }
-            val grid=JSONObject().put("rowData",data)
-            val document=JSONObject().put("properties",JSONObject().put("title",name))
-                .put("sheets",JSONArray().put(JSONObject().put("data",JSONArray().put(grid))))
+            for((title,kinds) in groups) {
+                val grid=JSONArray().put(row(listOf("ID","Type","Name","Date","Amount","Initial paid","Account ID","Reference","Phone","Address")))
+                rows.filter { it.kind in kinds }.forEach {
+                    grid.put(row(listOf(it.code,it.kind.name,it.name,it.date,decimal(it.total),
+                        decimal(it.paid),it.party.toString(),it.ref,it.phone,it.address)))
+                }
+                tabs.put(JSONObject().put("properties",JSONObject().put("title",title))
+                    .put("data",JSONArray().put(JSONObject().put("rowData",grid))))
+            }
+            val document=JSONObject().put("properties",JSONObject().put("title",name)).put("sheets",tabs)
             require(document.toString().toByteArray().size<=1900000) { "Export exceeds size limit" }
             api("https://sheets.googleapis.com/v4/spreadsheets",document.toString())
         } else {
@@ -73,5 +87,5 @@ private fun MainActivity.sendReport(token:String?) {
             require(body.toByteArray().size<=4900000) { "Export exceeds size limit" }
             api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",body,"multipart/related; boundary=$boundary")
         }
-    }) { toast("Export saved in approved Google account") }
+    }) { toast("Snapshot saved in your Google account") }
 }

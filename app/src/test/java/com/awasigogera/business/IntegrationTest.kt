@@ -21,7 +21,6 @@ class IntegrationTest {
         val output=process.outputStream.bufferedWriter()
         val ctx=RuntimeEnvironment.getApplication()
         val vault=Vault(KeyGenerator.getInstance("AES").generateKey())
-        var code=""
         var offline=false
         var drop=false
         fun client()=Cloud(ctx,vault) { path,data,token->
@@ -30,28 +29,27 @@ class IntegrationTest {
             output.newLine()
             output.flush()
             val response=JSONObject(input.readLine())
-            if(response.has("mail"))code=response.getString("mail")
             if(drop && path=="/sync/push" && data.optJSONObject("data")?.optString("kind")=="Receipt"){drop=false;throw java.io.IOException()}
             response.getInt("status") to response.getJSONObject("data")
         }
         val cloud=client()
-        val owner="owner@example.test"
-        val person="staff@example.test"
+        val owner="owner@gmail.com"
+        val person="staff@gmail.com"
         val temporary=UUID.randomUUID().toString()
         val changed=UUID.randomUUID().toString()
         try {
             cloud.clear()
-            cloud.code(owner,"bootstrap")
-            cloud.register(owner,"Owner",code,temporary.toCharArray(),"bootstrap")
+            cloud.register(owner,"Owner","test-fixture",temporary.toCharArray(),"bootstrap")
             assertTrue(cloud.login(owner,temporary.toCharArray(),true).change)
             assertTrue(client().resume()!!.change)
             cloud.changePassword(owner,temporary.toCharArray(),changed.toCharArray())
             assertNull(cloud.resume())
             assertTrue(cloud.login(owner,changed.toCharArray(),true).admin)
-            cloud.invite(person)
             assertTrue(cloud.logout())
-            cloud.code(person,"signup")
-            cloud.register(person,"Staff",code,temporary.toCharArray(),"signup")
+            assertTrue(cloud.register(person,"Staff","test-fixture",temporary.toCharArray(),"signup"))
+            cloud.login(owner,changed.toCharArray(),true)
+            cloud.status(person,"ACTIVE")
+            cloud.logout()
             cloud.login(person,temporary.toCharArray(),false)
             val staff=client().resume()!!
             assertFalse(staff.admin)
@@ -72,13 +70,13 @@ class IntegrationTest {
             }
             cloud.logout()
             val manager=cloud.login(owner,changed.toCharArray(),true)
-            ctx.deleteDatabase(Store.dbName(person))
             Store(ctx,vault,person,owner).use { store->
-                cloud.sync(manager,person,store)
-                val b=store.book()
-                assertEquals(350L,b.due(b.of(Kind.Sale).single()))
-                assertEquals("PKR" to 9,store.settings())
+                assertThrows(IllegalStateException::class.java){cloud.sync(manager,person,store)}
             }
+            assertThrows(Denied::class.java){cloud.exportAudit(person,true)}
+            val sales=cloud.records(person,"Sale","Item","","",0).getJSONArray("rows")
+            assertEquals(1,sales.length())
+            assertEquals("500",sales.getJSONObject(0).getString("price"))
             assertEquals(1,cloud.members().first { it.getString("email")==person }.getInt("sales"))
             assertTrue(cloud.logout())
             assertNull(client().resume())

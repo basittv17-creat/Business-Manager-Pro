@@ -64,13 +64,11 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
                 else->throw Unavailable()
         }
     }
-    fun code(email:String,purpose:String) {
-        request("/auth/code",JSONObject().put("email",email).put("purpose",purpose),false)
-    }
-    fun register(email:String,name:String,code:String,password:CharArray,purpose:String) {
+    fun googleClientId()=request("/auth/config",authorized=false).getString("googleClientId")
+    fun register(email:String,name:String,googleToken:String,password:CharArray,purpose:String):Boolean =
         request(if(purpose=="bootstrap") "/admin/bootstrap" else "/auth/"+purpose,
-            JSONObject().put("email",email).put("name",name).put("code",code).put("proof",stretch(email,password)),false)
-    }
+            JSONObject().put("email",email).put("name",name).put("googleToken",googleToken)
+                .put("proof",stretch(email,password)),false).optBoolean("pending")
     private fun remember(result:JSONObject,fresh:Boolean):Identity {
         val until=System.currentTimeMillis()+1800000
         result.put("until",until).put("renew",System.currentTimeMillis()+480000)
@@ -128,13 +126,12 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         request("/export",JSONObject().put("owner",owner).put("format",if(sheet) "sheets" else "drive"))
     }
     fun members()=pages("/admin/overview","employees")
-    fun history()=pages("/admin/audit","events").map {
-        listOf("created_at","actor","action","target_type","target_id").joinToString(" • ") { k->it.getString(k) }
-    }
-    fun invite(email:String)=request("/admin/invite",JSONObject().put("email",email))
-    fun status(email:String,status:String)=request("/admin/status",JSONObject().put("email",email).put("status",status))
+    fun records(employee:String,kind:String,search:String,from:String,to:String,offset:Int):JSONObject =
+        request("/admin/records",JSONObject().put("employee",employee).put("kind",kind)
+            .put("search",search).put("from",from).put("to",to).put("offset",offset))
+    fun status(email:String,status:String)=request("/owner/status",JSONObject().put("email",email).put("status",status))
     fun sync(user:Identity,owner:String,store:Store,acceptRemote:Boolean=false) {
-        check(online && !user.change && (user.admin||user.email==owner))
+        check(online && !user.change && user.email==owner)
         if(!acceptRemote)while(true){
             val op=store.next()?:break
             store.acknowledge(op,request("/sync/push",op).getLong("revision"))

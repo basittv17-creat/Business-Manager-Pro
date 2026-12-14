@@ -91,7 +91,8 @@ class ScreenTest {
             a.root { a.menu() }
             click("⚙  Settings")
             assertTrue(views().none { it.text.toString().contains("Google Drive") })
-            a.user=Identity("owner@example.test",true,System.currentTimeMillis()+60000)
+            a.user=Identity("employee@example.test",false,System.currentTimeMillis()+60000)
+            a.owner="employee@example.test"
             a.root { a.settings() }
             assertTrue(views().any { it.text.toString().contains("Google Drive") })
             assertTrue(views().any { it.text.toString().contains("Google Sheets") })

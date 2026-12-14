@@ -1,5 +1,12 @@
 name: Kotlin checks
-on: [push]
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      testing_apk:
+        description: Build one testing APK after OAuth and device acceptance checks
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -53,3 +60,52 @@ jobs:
           if(!response.ok || info.ok!==true || info.service!=="business-manager-pro-api" || !/^\d+\.\d+\.\d+$/.test(info.version)) throw Error("Unexpected service response")
           console.log("Deployed API version",info.version)
           JS
+  testing-apk:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.testing_apk
+    needs: [verify, backend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deployed Google sign-in configuration
+        run: |
+          curl --fail --silent --show-error --max-time 15 \
+            -H 'Content-Type: application/json' -d '{}' \
+            https://business-manager-pro-api.votingpostermaker.workers.dev/auth/config \
+            | jq -e '.googleClientId | endswith(".apps.googleusercontent.com")' >/dev/null
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle :app:assembleDebug --console=plain
+      - name: Validate package and checksum
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee build-apk-info.txt
+          grep -q "^package: name='com.awasigogera.business' " build-apk-info.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          wc -c < "$apk"
+          sha256sum "$apk"
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.awasigogera.business/.MainActivity | tee build-launch.txt
+            grep -q '^Status: ok' build-launch.txt
+            adb shell pidof com.awasigogera.business
+      - uses: actions/upload-artifact@v4
+        with:
+          name: business-manager-pro-testing-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

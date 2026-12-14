@@ -6,14 +6,14 @@ import android.widget.PopupMenu
 
 fun MainActivity.overflow(anchor:View) {
     val menu=PopupMenu(this,anchor)
-    listOf("Language","Privacy Policy","About","Admin").forEach { menu.menu.add(it) }
+    listOf("Privacy Policy","App Language","About","Admin").forEach { menu.menu.add(it) }
     menu.setOnMenuItemClickListener {
         when(it.title.toString()){
-            "Language"->language()
+            "App Language"->language()
             "Privacy Policy"->go { privacy() }
             "About"->go { about() }
             "Admin"->when {
-                user==null->go { auth("admin") }
+                user==null->go { body.label("Admin",24); body.btn("Login",true) { go { auth("admin") } } }
                 user?.admin==true && cloud.online->adminPanel()
                 else->toast("Sign out before switching accounts")
             }
@@ -32,7 +32,7 @@ fun MainActivity.loginPage() {
         }
         box(card=true).apply {
             label("Welcome",26)
-            label("Private workspace • Employees need approval. Account and business activity are recorded.")
+            label("Private workspace • Employees need approval. Authorized Admins can review synchronized business records.")
             btn("Sign Up",true) { go { auth("signup") } }
             btn("Log In") { go { auth("login") } }
         }
@@ -53,6 +53,12 @@ private fun MainActivity.auth(mode:String,address:String="") {
     val verify=!change && !login
     val setup=mode=="bootstrap"
     with(body) {
+        if(mode=="login"||mode=="signup"||mode=="admin") box(true).apply {
+            label("Business Manager Pro",18).layoutParams=android.widget.LinearLayout.LayoutParams(0,-2,4f)
+            lateinit var more:android.widget.Button
+            more=btn("⋮") { overflow(more) }
+            more.contentDescription="More"
+        }
         label(when(mode) {
             "admin"->"Admin Login"
             "signup"->"Sign Up"
@@ -65,14 +71,26 @@ private fun MainActivity.auth(mode:String,address:String="") {
         val email=field("Email *",address,33).apply { isEnabled=!change }
         fun normalized()=email.text.toString().trim().lowercase()
         val name=if(setup||mode=="signup")field("Display name *") else null
-        if(verify)btn("Send verification code") {
+        var googleToken:String?=null
+        if(mode=="signup")label("Your authorized Admin can view synchronized business records, including customer names, phone numbers and addresses.")
+        if(verify)btn("Verify with Google") {
             val e=normalized()
-            if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) toast("Check email")
-            else work({ cloud.code(e,mode) }) {
-                toast("If this address can use this option, a code will arrive by email. The code expires in 10 minutes.")
+            if(!e.endsWith("@gmail.com")||!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) toast("Enter your Gmail address")
+            else work({ cloud.googleClientId() }) { clientId->
+                val options=com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
+                    com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
+                    .requestEmail().requestIdToken(clientId).setAccountName(e).build()
+                val client=com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this@auth,options)
+                client.signOut().addOnCompleteListener(this@auth) {
+                    googleVerification={ token->googleToken=token; toast("Google verification received") }
+                    try { startActivityForResult(client.signInIntent,53) }
+                    catch(_:android.content.ActivityNotFoundException) {
+                        googleVerification=null
+                        toast("Google verification unavailable")
+                    }
+                }
             }
         }
-        val otp=if(verify)field("Email verification code *","",129).apply { protect() } else null
         val current=if(change)field("Current app password *","",129).apply { protect() } else null
         if(!login && !setup)label("Use 15–128 characters with at least 7 different characters.")
         val pass=field(if(setup) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply { protect() }
@@ -80,14 +98,15 @@ private fun MainActivity.auth(mode:String,address:String="") {
         btn(when {login->"Log In";setup->"Verify and set up";change->"Change password";else->"Verify and submit"},true) {
             val e=normalized()
             val display=name?.text?.toString()?.trim().orEmpty()
-            val code=otp?.text?.toString()?.trim().orEmpty()
+            val verification=googleToken
+            var pendingApproval=false
             val input=pass.secretChars()
             val other=repeat?.secretChars()
             val prev=current?.secretChars()
             val error=when{
                 !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()->"Check email"
                 name!=null && display.length !in 2..100->"Check name"
-                verify && code.length!=24->"Enter the verification code"
+                verify && verification==null->"Verify your Google account"
                 input.isEmpty() || input.size>128->"Check app password"
                 !login && !setup && !strong(input)->"Choose a stronger password"
                 setup && input.size<10->"Temporary password needs at least 10 characters"
@@ -97,13 +116,13 @@ private fun MainActivity.auth(mode:String,address:String="") {
             }
             other?.fill(' ')
             if(error!=null) { input.fill(' ');prev?.fill(' ');toast(error);return@btn }
-            listOfNotNull(pass,repeat,current,otp).forEach { it.text.clear() }
+            listOfNotNull(pass,repeat,current).forEach { it.text.clear() }
             work({
                 try {
                     when {
                         login->cloud.login(e,input,admin)
                         change->{cloud.changePassword(e,requireNotNull(prev),input);null}
-                        else->{cloud.register(e,display,code,input,mode);null}
+                        else->{pendingApproval=cloud.register(e,display,requireNotNull(verification),input,mode);null}
                     }
                 } finally {input.fill(' ');prev?.fill(' ')}
             }) { identity->
@@ -112,7 +131,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
                     identity!=null->enter(identity,e)
                     else->{
                         locked()
-                        toast(when {change->"Password changed. Sign in again.";setup->"Use Admin Login and change your temporary password.";mode=="signup"->"Request submitted. Approval may be required.";else->"Sign in with your updated password."})
+                        toast(when {change->"Password changed. Sign in again.";setup->"Use Admin Login and change your temporary password.";mode=="signup"->if(pendingApproval) "Account pending owner approval." else "Account ready. Log in to your workspace.";else->"Sign in with your updated password."})
                         if(setup) go { auth("admin",e) }
                     }
                 }
@@ -141,7 +160,7 @@ fun MainActivity.language() {
 }
 fun MainActivity.privacy() {
     body.label("Privacy Policy",24)
-    body.label("Your email is verified to manage access. Business contacts, addresses, financial entries and account activity are stored locally and synchronized with the business Cloudflare Worker and D1 database. Employees see their workspace. Administrators can inspect and edit authorized accounts and records. Audit entries are retained for business security. Ask the owner to deactivate access or review retention. Device logout locks local data without deleting it. License credentials stay on the device. Do not enter passwords in notes. No monitoring of personal email, contacts or location.")
+    body.label("Your email is verified to manage access. Business contacts, addresses, financial entries and account activity are stored locally and synchronized with the business Cloudflare Worker and D1 database. Employees can manage their own workspace. Authorized administrators can read synchronized employee business records, including names, phone numbers, addresses and financial entries. Private Google files and email stay with their owners. Audit entries are retained for business security. Ask the owner to deactivate access or review retention. Device logout locks local data without deleting it. License credentials stay on the device. Do not enter passwords in notes. No monitoring of personal email, contacts or location.")
 }
 fun MainActivity.about() {
     body.label("Business Manager Pro",24)
@@ -161,7 +180,7 @@ fun MainActivity.accountMenu() {
             }
         }
         if(u.admin) btn("Admin Panel",true) { adminPanel() }
-        if(owner!=u.email) btn("Return to my workspace") { enter(u,u.email) }
+        if(u.admin) btn("Employee access setup") { employeeAccessSetup() }
         btn("Language") { language() }
         btn("Privacy Policy") { go { privacy() } }
         btn("About App") { go { about() } }
@@ -180,45 +199,4 @@ fun MainActivity.synchronize(accept:Boolean=false) {
 }
 fun MainActivity.resolveConflict() {
     confirm("Another version exists. Cancel to keep unsent records. Replace with the server version and keep a local recovery copy?") { synchronize(true) }
-}
-fun MainActivity.adminPanel() {
-    val u=user?.takeIf { it.admin && cloud.online }?:run { toast("Online Admin login required");return }
-    work({ cloud.members() }) { list->
-        go {
-            with(body) {
-                label("Admin Panel",24)
-                val staff=list.filter { it.getString("role")=="EMPLOYEE" }
-                label("Customers "+list.sumOf { it.getLong("customers") }+" • Sales "+list.sumOf { it.getLong("sales") })
-                label("Employees ${staff.size} • Active ${staff.count { it.getString("status")=="ACTIVE" }} • Disabled ${staff.count { it.getString("status")=="DISABLED" }}")
-                btn("Invite employee",true) {
-                    go {
-                        val email=body.field("Employee email *","",33)
-                        body.btn("Send invitation",true) {
-                            val e=email.text.toString().trim().lowercase()
-                            work({ cloud.invite(e) }) { toast("Invitation sent");onBackPressed() }
-                        }
-                    }
-                }
-                btn("Audit history") { work({ cloud.history() }) { events->go { body.label("Audit",22); events.forEach { body.label(it) } } } }
-                for(m in list) box(card=true).apply {
-                    val email=m.getString("email")
-                    val status=m.getString("status")
-                    label(m.getString("display_name")+" • "+email,18)
-                    label("Customers "+m.getLong("customers")+" • Sales "+m.getLong("sales")+" • Records "+m.getLong("records"))
-                    label(m.getString("role")+" • "+status+" • "+m.getString("created_at"))
-                    btn("Open customers & accounts") { enter(u,email) }
-                    if(m.getString("role")=="EMPLOYEE") {
-                        val action=when(status){"PENDING"->"Approve";"DISABLED"->"Activate";else->"Deactivate"}
-                        btn(action) {
-                            confirm("$action • $email?") {
-                                work({ cloud.status(email,if(status=="ACTIVE") "DISABLED" else "ACTIVE") }) {
-                                    toast("Updated"); root { menu() }; adminPanel()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
