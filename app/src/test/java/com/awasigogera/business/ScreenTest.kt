@@ -19,7 +19,14 @@ class LocalScreen:MainActivity() {
 class LocalEmployeeScreen:MainActivity() {
     override fun startSession() {
         val email="employee@example.test"
-        enter(Identity(email,false,System.currentTimeMillis()+1800000L),email)
+        val identity=Identity(email,false,System.currentTimeMillis()+1800000L)
+        user=identity
+        owner=email
+        store=Store(applicationContext,owner=email,actor=email)
+        configureNavigation(identity)
+        navigation.visibility=View.VISIBLE
+        toolbar.visibility=View.VISIBLE
+        refresh { root { employeeHome() } }
     }
     override fun onResume() {
         // This screen uses a local test identity; skip the production Worker revalidation.

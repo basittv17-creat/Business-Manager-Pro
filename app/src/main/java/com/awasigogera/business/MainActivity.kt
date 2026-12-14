@@ -92,7 +92,7 @@ open class MainActivity:Activity() {
         navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
         refresh { root { if(u.admin) dashboard() else employeeHome() }; if(cloud.online) synchronize() else enqueuePending(false) }
     }
-    private fun configureNavigation(identity:Identity) {
+    internal fun configureNavigation(identity:Identity) {
         navigation.removeAllViews()
         if(identity.admin) {
             navigation.btn("Dashboard",true) { root { dashboard() } }
