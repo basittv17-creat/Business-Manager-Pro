@@ -612,3 +612,9 @@ Admin panel میں:
 - Deployed initial Worker business-manager-pro-api and enabled its workers.dev endpoint: https://business-manager-pro-api.votingpostermaker.workers.dev.
 - No Admin account has been created. Bootstrap secret is not configured. Do not create or activate an Admin until the owner confirms the exact Admin email and the secure one-time setup procedure is ready.
 - This is an initial backend foundation, not a completed or production-approved system. Android still contains Firebase-oriented code and must be migrated; complete all remaining endpoints, security hardening, automated tests, device integration, and end-to-end sync before real business data or final APK.
+
+### 27.9 Owner-confirmed initial Admin identity — 2026-12-14
+- Owner has explicitly supplied and confirmed this initial Admin email address: `basittv01@gmail.com`.
+- This email is the intended initial Admin identity for Business Manager Pro. It is not proof of mailbox ownership by itself; verify ownership through the app's approved onboarding/verification process before granting Admin role.
+- Do not ask for or store the Gmail account password. The Admin must create a separate Business Manager Pro app password during secure sign-up/onboarding.
+- The Admin account has NOT yet been created or activated. The owner-confirmed email must be used only by the one-time protected bootstrap after the user has completed signup and the bootstrap secret is securely configured. No Admin credentials or bootstrap secret may be committed to GitHub.
