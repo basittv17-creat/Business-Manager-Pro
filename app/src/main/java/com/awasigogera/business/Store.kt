@@ -30,7 +30,15 @@ internal class Vault(private val testKey:SecretKey?=null) {
     fun open(raw:String)=if(raw=="") "" else String(crypt(Base64.decode(raw,0),false,"field"),Charsets.UTF_8)
 }
 
-internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
+internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
+    private val owner:String="",private val actor:String=owner):SQLiteOpenHelper(ctx,dbName(owner),null,2) {
+    companion object {
+        fun dbName(scope:String):String {
+            if(scope=="") return "ledger.db"
+            val digest=java.security.MessageDigest.getInstance("SHA-256").digest(scope.toByteArray())
+            return "ledger-"+digest.joinToString("") { "%02x".format(it) }+".db"
+        }
+    }
     override fun onConfigure(db:SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
     override fun onCreate(db:SQLiteDatabase) {
         db.execSQL("""CREATE TABLE entries(
@@ -46,8 +54,28 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
             db.execSQL("CREATE INDEX ix_$col ON entries($col)")
         db.execSQL("CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),currency TEXT NOT NULL,days INTEGER NOT NULL)")
         db.execSQL("INSERT INTO settings VALUES(1,'Rs.',7)")
+        migrate(db)
     }
-    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int)=error("Unsupported version")
+    private fun migrate(db:SQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN address TEXT NOT NULL DEFAULT ''")
+        db.execSQL("""CREATE TABLE changes(
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,recordId INTEGER NOT NULL UNIQUE,
+            ownerUserId TEXT NOT NULL,createdByUserId TEXT NOT NULL,updatedByUserId TEXT NOT NULL,
+            assignedEmployeeId TEXT NOT NULL,version INTEGER NOT NULL,deleted INTEGER NOT NULL,
+            pending INTEGER NOT NULL,updatedAt INTEGER NOT NULL)""")
+        db.execSQL("CREATE INDEX queue ON changes(pending,seq)")
+        db.execSQL("""INSERT INTO changes(recordId,ownerUserId,createdByUserId,updatedByUserId,
+            assignedEmployeeId,version,deleted,pending,updatedAt)
+            SELECT id,?,?,?, ?,0,0,1,updated FROM entries""",arrayOf<Any>(owner,actor,actor,owner))
+        db.execSQL("""CREATE TABLE audit(event TEXT PRIMARY KEY,actor TEXT NOT NULL,
+            action TEXT NOT NULL,kind TEXT NOT NULL,recordId INTEGER NOT NULL,at INTEGER NOT NULL)""")
+        db.execSQL("CREATE TABLE syncState(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO syncState VALUES(1,0)")
+    }
+    override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
+        check(old==1 && new==2)
+        migrate(db)
+    }
     fun settings()=readableDatabase.rawQuery("SELECT currency,days FROM settings",null).use {
         check(it.moveToFirst())
         it.getString(0) to it.getInt(1)
@@ -62,7 +90,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
             while(c.moveToNext()) list+=Entry(Kind.valueOf(c.getString(1)),c.getLong(0),c.getString(2),c.getString(3),
                 c.getString(4),c.getLong(5),c.getLong(6),c.getLong(7),c.getInt(8),c.getLong(9),c.getLong(10),
                 c.getLong(11),c.getString(12),c.getString(13),c.getString(14),c.getString(15),c.getString(16),
-                c.getString(17),c.getString(18),c.getLong(19))
+                c.getString(17),c.getString(18),c.getLong(19),c.getString(22))
         }
         return Book(list)
     }
@@ -87,7 +115,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
                     require(!s.expired && old.left(s)>0) { "Stock unavailable" }
                 }
                 val v=ContentValues().apply {
-                    put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
+                    put("address",e.address); put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
                     put("party",e.party.takeIf { it>0 }); put("stock",e.stock.takeIf { it>0 })
                     put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
                     put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
@@ -98,6 +126,14 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
                 if(prev==null) db.insertOrThrow("entries",null,v)
                 else { check(db.update("entries",v,"id=?",args)==1); e.id }
             }
+            val now=System.currentTimeMillis()
+            db.execSQL("""INSERT OR IGNORE INTO changes(recordId,ownerUserId,createdByUserId,updatedByUserId,
+                assignedEmployeeId,version,deleted,pending,updatedAt) VALUES(?,?,?,?,?,0,0,1,?)""",
+                arrayOf<Any>(id,owner,actor,actor,owner,now))
+            db.execSQL("UPDATE changes SET pending=1,deleted=?,updatedByUserId=?,updatedAt=? WHERE recordId=?",
+                arrayOf<Any>(if(delete) 1 else 0,actor,now,id))
+            db.execSQL("INSERT INTO audit VALUES(?,?,?,?,?,?)",arrayOf<Any>(
+                java.util.UUID.randomUUID().toString(),actor,if(delete) "delete" else if(prev==null) "create" else "edit",e.kind.name,id,now))
             val next=book()
             next.rows.forEach(next::validate)
             db.setTransactionSuccessful()
@@ -105,8 +141,8 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
         } finally { db.endTransaction() }
     }
 
-    private val file get()=ctx.getDatabasePath("ledger.db")
-    private val safety get()=File(ctx.noBackupFilesDir,"before-restore.bmpbackup")
+    private val file get()=ctx.getDatabasePath(dbName(owner))
+    private val safety get()=File(ctx.noBackupFilesDir,dbName(owner)+".before")
     fun backup(out:OutputStream) {
         writableDatabase
         close()
@@ -114,11 +150,11 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
         val bytes=ByteArrayOutputStream()
         DataOutputStream(bytes).use {
             it.writeUTF("Business Manager Pro 1.0.0")
-            it.writeInt(1)
+            it.writeInt(2)
             it.writeLong(System.currentTimeMillis())
             file.inputStream().use { input->input.copyTo(it) }
         }
-        out.use { it.write(vault.crypt(bytes.toByteArray(),true,"backup")) }
+        out.use { it.write(vault.crypt(bytes.toByteArray(),true,"backup"+owner)) }
     }
     fun previous()=safety.inputStream()
     fun restore(input:InputStream) {
@@ -131,20 +167,20 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
                 require(out.size()+n<=32*1024*1024) { "Backup exceeds 32 MB" }
                 out.write(buf,0,n)
             }
-            vault.crypt(out.toByteArray(),false,"backup")
+            vault.crypt(out.toByteArray(),false,"backup"+owner)
         }
-        val stage=File(file.parentFile,"stage.db")
+        val stage=File(file.parentFile,dbName(owner)+".stage")
         try {
             DataInputStream(bytes.inputStream()).use { data ->
-                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt()==1 && data.readLong()>0)
+                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt()==2 && data.readLong()>0)
                 stage.outputStream().use { data.copyTo(it) }
             }
             SQLiteDatabase.openDatabase(stage.path,null,SQLiteDatabase.OPEN_READONLY).use { db ->
-                require(db.version==1)
+                require(db.version==2)
                 require(db.rawQuery("PRAGMA integrity_check",null).use { it.moveToFirst() && it.getString(0)=="ok" })
                 require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })
             }
-            val temp=File(ctx.noBackupFilesDir,"temp.backup")
+            val temp=File(ctx.noBackupFilesDir,dbName(owner)+".temp")
             backup(temp.outputStream())
             check(temp.renameTo(safety))
             val db=writableDatabase
@@ -153,7 +189,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
                 db.beginTransaction()
                 try {
                     db.execSQL("PRAGMA defer_foreign_keys=ON")
-                    for(table in listOf("entries","settings")) {
+                    for(table in listOf("entries","settings","changes","audit","syncState")) {
                         db.execSQL("DELETE FROM $table")
                         db.execSQL("INSERT INTO $table SELECT * FROM saved.$table")
                     }

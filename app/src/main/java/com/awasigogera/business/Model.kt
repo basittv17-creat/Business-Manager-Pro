@@ -17,7 +17,7 @@ data class Entry(
     val qty:Int=1, val cost:Long=0, val price:Long=0, val paid:Long=0,
     val start:String="", val expiry:String="", val method:String="Cash",
     val ref:String="", val notes:String="", val login:String="", val secret:String="",
-    val vendor:Long=0
+    val vendor:Long=0, val address:String=""
 ) {
     val code get() = (if(kind==Kind.Sale) "SAL" else kind.name.take(3).uppercase())+"-"+id.toString().padStart(6,'0')
     val total get() = if(kind==Kind.Stock) Math.multiplyExact(cost,qty.toLong()) else price

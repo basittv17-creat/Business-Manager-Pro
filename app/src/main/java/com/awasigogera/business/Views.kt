@@ -83,6 +83,7 @@ fun MainActivity.detail(id:Long) {
                     }
                 }
             }
+            if(e.address!="") label(e.address)
             if(e.notes!="") label(e.notes)
             for(link in listOf(e.party,e.vendor,e.stock,e.bill)) book[link]?.let { linked->
                 btn("Open "+linked.code+" "+linked.name) { go { detail(linked.id) } }

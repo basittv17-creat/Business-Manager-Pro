@@ -71,4 +71,20 @@ class StoreTest {
         assertEquals(8,store.book().alerts(Stock,now,7).size)
         assertEquals(1,store.book().alerts(Stock,now,0).size)
     }
+    @Test fun separateProfilesAndTombstones() {
+        Store(context,vault,"one").use { first ->
+            val id=first.write(Entry(Customer,name="One",address="A"))
+            val copy=ByteArrayOutputStream().also { first.backup(it) }.toByteArray()
+            Store(context,vault,"two").use { second ->
+                assertTrue(second.book().rows.isEmpty())
+                assertThrows(Exception::class.java) { second.restore(copy.inputStream()) }
+            }
+            first.write(first.book()[id]!!,true)
+            first.readableDatabase.rawQuery("SELECT deleted,pending FROM changes",null).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1,it.getInt(0))
+                assertEquals(1,it.getInt(1))
+            }
+        }
+    }
 }

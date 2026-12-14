@@ -52,6 +52,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                 product->"App / Software *"
                 else->"Category *"
             },e.name)
+            val address=if(k==Customer) field("Address",e.address) else null
             val phone=if(profile) field("Phone / Contact",e.phone,3) else null
             val qty=if(stock) field("Quantity *",e.qty.toString(),2) else null
             val login=if(product) field("Username / User ID",e.login,145) else null
@@ -133,7 +134,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                     require(manual || book[source]?.expiry.isNullOrEmpty() || expiry?.tag!="") { "Stock requires expiry" }
                     val count=if(stock) requireNotNull(qty.value().toIntOrNull()) { "Enter quantity" } else 1
                     require(count in 1..100000) { "Check quantity" }
-                    e.copy(name=name.value(),phone=phone.value(),party=party,vendor=vendor,stock=if(manual) 0 else source,
+                    e.copy(name=name.value(),phone=phone.value(),address=address.value(),party=party,vendor=vendor,stock=if(manual) 0 else source,
                         date=day?.tag?.toString()?:e.date,qty=count,cost=cost.number(),price=price.number(),
                         paid=if(stock && party==0L && paid.value()=="") cost.number()*count else paid.number(),
                         start=start?.tag?.toString().orEmpty(),expiry=expiry?.tag?.toString().orEmpty(),
