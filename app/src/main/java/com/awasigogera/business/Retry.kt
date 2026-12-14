@@ -9,13 +9,16 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
     override fun doWork():Result=synchronized(ledgerLock) {
         val cloud=Cloud(applicationContext)
         val owner=inputData.getString("scope")?:return Result.failure()
-        if(inputData.getString("session")!=cloud.sessionId()) return Result.failure()
+        val session=inputData.getString("session")?:return Result.failure()
+        if(session.isEmpty() || session!=cloud.sessionId()) return Result.failure()
         try {
-            val u=cloud.resume()?:return Result.failure()
-            if(!cloud.online) return retryTransient()
-            if(u.change || u.email!=owner) return Result.failure()
-            Store(applicationContext,owner=owner,actor=u.email).use { db->
-                if(db.state().second) cloud.sync(u,owner,db)
+            Store(applicationContext,owner=owner,actor=owner).use { db->
+                if(!db.state().second) return Result.success()
+                val u=cloud.resume()
+                if(u==null) return if(cloud.sessionId()==session) retryTransient() else Result.failure()
+                if(!cloud.online) return retryTransient()
+                if(u.change || u.email!=owner) return Result.failure()
+                cloud.sync(u,owner,db)
             }
             Result.success()
         } catch(_:java.io.IOException) { retryTransient() }
@@ -24,14 +27,17 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
         catch(_:Exception) { Result.failure() }
     }
 
-    private fun retryTransient():Result = if(runAttemptCount<5) Result.retry() else Result.failure()
+    // WorkManager caps exponential backoff; transient outages must not abandon the durable queue.
+    private fun retryTransient():Result = Result.retry()
 }
-internal fun MainActivity.enqueuePending() {
-    if(user?.email!=owner || owner.isEmpty()) return
+internal fun MainActivity.enqueuePending(replace:Boolean=true) {
+    val session=cloud.sessionId()
+    if(user?.email!=owner || owner.isEmpty() || session.isEmpty()) return
     val request=OneTimeWorkRequest.Builder(Retry::class.java)
-        .setInputData(Data.Builder().putString("scope",owner).putString("session",cloud.sessionId()).build())
+        .setInputData(Data.Builder().putString("scope",owner).putString("session",session).build())
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setInitialDelay(15,TimeUnit.SECONDS)
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,60,TimeUnit.SECONDS).build()
-    WorkManager.getInstance(applicationContext).enqueueUniqueWork("business-pending",ExistingWorkPolicy.REPLACE,request)
+    WorkManager.getInstance(applicationContext).enqueueUniqueWork("business-pending-"+session,
+        if(replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,request)
 }

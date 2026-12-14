@@ -789,3 +789,8 @@ Admin panel میں:
 - Read-only Admin access، employee isolation، mailbox verification، password change/revocation، offline CRUD، reconnect، conflicts، duplicate prevention، migrations، Kotlin compilation/lint، backend tests اور install/launch کی حقیقی جانچ کریں۔
 - مکمل اور verified code GitHub main پر push کریں۔ Section 27.12.1 کے مطابق صرف ایک installable debug/testing APK بنائیں، وہ بھی تمام مطلوبہ coding اور automated checks کامیاب ہونے کے بعد؛ کوئی AAB، Play publishing یا production signing نہیں۔ Package ID com.awasigogera.business برقرار رہے۔ APK کا حقیقی download link، version، size، SHA-256، commit SHA اور test status دیں۔
 - اگر Google OAuth، private Admin bootstrap، email verification، device testing یا کوئی لازمی access دستیاب نہ ہو تو باقی آزاد code مکمل کریں؛ رکاوٹ صاف رپورٹ کریں، ادھورے feature یا build کو کامیاب نہ کہیں اور حتمی APK gate bypass نہ کریں۔
+
+### 27.13.5 Sync اور سیشن کی مزید اصلاح — 2026-12-14
+- Android میں renewed session کی مقامی expiry دوبارہ مقرر کی گئی ہے؛ password-change gate foreground اور manual sync پر بھی لاگو ہے۔ Admin کے لیے offline resume نہیں کھلتا، مجاز employee کی محدود offline مہلت برقرار ہے۔
+- عارضی network/service/quota رکاوٹ پر WorkManager مستقل SQLite queue کو abandon نہیں کرتا؛ exponential backoff، الگ session work name اور resume پر pending retry استعمال ہوتا ہے۔ Global search میں address بھی شامل ہے۔
+- نئے session regression checks سورس میں شامل ہیں؛ CI کا حقیقی نتیجہ الگ دیکھیں۔ حقیقی Google OAuth، محفوظ Admin activation، automatic Drive/Sheets backup/restore اور آخری APK ابھی مکمل ہونے کا دعویٰ نہیں۔

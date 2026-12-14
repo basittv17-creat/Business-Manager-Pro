@@ -239,7 +239,7 @@ fun MainActivity.listing(k:Kind?,title:String=when(k) {
                 (k==null || it.kind==k || (title=="Profit & Loss" && it.kind==Expense)) &&
                 (!title.endsWith("Due") || book.due(it)>0) &&
                 it.date>=start && (end=="" || it.date<=end) &&
-                (description(it)+" "+it.notes+" "+it.method+" "+summary(it)).contains(query.text,true)
+                (description(it)+" "+it.address+" "+it.notes+" "+it.method+" "+summary(it)).contains(query.text,true)
             }
             results.box(card=true).label(totals(list))
             if(list.isEmpty()) results.label("No matching records")

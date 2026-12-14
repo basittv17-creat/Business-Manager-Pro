@@ -70,6 +70,12 @@ class IntegrationTest {
             }
             cloud.logout()
             val manager=cloud.login(owner,changed.toCharArray(),true)
+            val adminSession=cloud.sessionId()
+            offline=true
+            assertNull(client().resume())
+            assertEquals(adminSession,cloud.sessionId())
+            offline=false
+            assertTrue(cloud.resume()!!.admin)
             Store(ctx,vault,person,owner).use { store->
                 assertThrows(IllegalStateException::class.java){cloud.sync(manager,person,store)}
             }

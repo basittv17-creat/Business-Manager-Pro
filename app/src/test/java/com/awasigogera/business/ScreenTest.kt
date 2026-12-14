@@ -61,6 +61,23 @@ class ScreenTest {
             assertTrue(views().none { it.text.toString()=="Today Sales" })
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun renewedSessionUpdatesExpiryAndPasswordGate() {
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            val initial=Identity("staff@example.test",false,System.currentTimeMillis()+60000)
+            val renewed=initial.copy(until=initial.until+60000)
+            a.user=initial
+            a.owner=initial.email
+            assertTrue(a.applySession(renewed))
+            assertEquals(renewed,a.user)
+            assertFalse(a.applySession(renewed.copy(change=true)))
+            assertNull(a.user)
+            assertTrue(views().any { it.text.toString()=="Change Password" })
+            assertEquals(View.GONE,a.navigation.visibility)
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun manualSaleWithShortcut() {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
         val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()

@@ -191,11 +191,12 @@ fun MainActivity.synchronize(accept:Boolean=false) {
     if(busy)return
     syncStatus="Failed"
     work({
-        val verified=cloud.resume()?:throw Denied()
-        if(verified.email!=u.email || verified.change || verified.admin!=u.admin && cloud.online ||
-            !verified.admin && owner!=verified.email) throw Denied()
-        if(cloud.online) cloud.sync(verified,owner,store,accept)
-    }) { refresh() }
+        val verified=cloud.resume()
+        if(verified!=null && !verified.change && verified.email==u.email &&
+            verified.email==owner && verified.admin==u.admin && cloud.online)
+            cloud.sync(verified,owner,store,accept)
+        verified
+    }) { if(applySession(it)) refresh() }
 }
 fun MainActivity.resolveConflict() {
     confirm("Another version exists. Cancel to keep unsent records. Replace with the server version and keep a local recovery copy?") { synchronize(true) }

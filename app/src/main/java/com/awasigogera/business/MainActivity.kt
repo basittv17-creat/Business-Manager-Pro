@@ -36,10 +36,33 @@ open class MainActivity:Activity() {
         super.onResume()
         val u=user?:return
         if(u.until<=System.currentTimeMillis()) { recreate(); return }
-        if(!busy) work({ cloud.resume() }) { verified->
-            if(verified==null || verified.email!=u.email || (!verified.admin && owner!=verified.email) ||
-                verified.admin!=u.admin) locked()
+        if(!busy) work({
+            val verified=cloud.resume()
+            val pending=verified!=null && !verified.change && verified.email==u.email &&
+                verified.admin==u.admin && ::store.isInitialized && store.state().second
+            verified to pending
+        }) { (verified,pending)->
+            if(applySession(verified) && pending) enqueuePending(false)
         }
+    }
+    internal fun applySession(verified:Identity?):Boolean {
+        val previous=user ?: return false
+        if(verified==null || verified.email!=previous.email || verified.email!=owner) {
+            locked()
+            return false
+        }
+        if(verified.change) {
+            forceChange(verified)
+            return false
+        }
+        if(verified.admin!=previous.admin) {
+            locked()
+            return false
+        }
+        user=verified
+        handler.removeCallbacks(lock)
+        handler.postDelayed(lock,(verified.until-System.currentTimeMillis()).coerceAtLeast(1L))
+        return true
     }
     open fun startSession() {
         locked()

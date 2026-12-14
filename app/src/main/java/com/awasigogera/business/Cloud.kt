@@ -109,13 +109,20 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
             }
             val profile=request("/me")
             require(profile.getString("email")==s.getString("email"))
+            val admin=profile.getBoolean("admin")
+            val change=profile.getBoolean("change")
+            if(s.getBoolean("admin")!=admin || s.getBoolean("change")!=change) {
+                s.put("admin",admin).put("change",change)
+                check(prefs.edit().putString("session",vault.seal(s.toString())).commit())
+            }
             online=true
-            return Identity(s.getString("email"),profile.getBoolean("admin"),s.getLong("until"),profile.getBoolean("change"))
+            return Identity(s.getString("email"),admin,s.getLong("until"),change)
         } catch(_:Denied) { clear();return null }
         catch(e:Exception) {
             if(e !is java.io.IOException && e !is Quota && e !is Unavailable)throw e
             val until=s.getLong("until")
-            if(s.getBoolean("change") || until-System.currentTimeMillis() !in 1L..1800000L)return null
+            if(s.getBoolean("admin") || s.getBoolean("change") ||
+                until-System.currentTimeMillis() !in 1L..1800000L)return null
             return Identity(s.getString("email"),false,until)
         }
     }
