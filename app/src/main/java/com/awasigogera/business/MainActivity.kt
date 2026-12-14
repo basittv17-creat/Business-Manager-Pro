@@ -23,7 +23,44 @@ private object Gold {
     val soft=Color.parseColor("#F6E6B3")
 }
 typealias Box=LinearLayout
-class MainActivity:Activity() {
+open class MainActivity:Activity() {
+    internal val cloud by lazy { Cloud(applicationContext) }
+    internal var user:Identity?=null
+    internal var owner=""
+    lateinit var navigation:Box
+    lateinit var toolbar:Box
+    var syncStatus="Offline"
+    val handler=android.os.Handler(android.os.Looper.getMainLooper())
+    private val lock=Runnable { recreate() }
+    override fun onResume() {
+        super.onResume()
+        val u=user?:return
+        if(u.until<=System.currentTimeMillis()) recreate()
+    }
+    open fun startSession() {
+        locked()
+        if(cloud.configured) work({ cloud.resume() }) { if(it!=null) enter(it,it.email) }
+    }
+    fun locked() {
+        handler.removeCallbacks(lock)
+        user=null
+        owner=""
+        navigation.visibility=View.GONE; toolbar.visibility=View.GONE
+        root { loginPage() }
+    }
+    internal fun enter(u:Identity,scope:String) {
+        require(u.email==scope || u.admin)
+        if(::store.isInitialized) {
+            val old=store
+            executor.execute { old.close() }
+        }
+        user=u; owner=scope
+        handler.removeCallbacks(lock)
+        handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))
+        store=Store(applicationContext,owner=owner,actor=u.email)
+        navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
+        refresh { root { dashboard() }; if(cloud.online) synchronize() }
+    }
     internal lateinit var store:Store
     lateinit var book:Book
     lateinit var body:Box
@@ -42,7 +79,7 @@ class MainActivity:Activity() {
     val stack=mutableListOf<()->Unit>()
     fun dp(v:Int)=(resources.displayMetrics.density*v).toInt()
     fun money(n:Long)="$currency ${decimal(n)}"
-    fun date(s:String)=if(s=="") "—" else LocalDate.parse(s).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    fun date(s:String)=if(s=="") "—" else LocalDate.parse(s).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(java.util.Locale.forLanguageTag(getSharedPreferences("display",0).getString("locale","en")!!)))
     fun toast(s:String)=Toast.makeText(this,s,Toast.LENGTH_LONG).show()
     fun confirm(msg:String,action:()->Unit) {
         AlertDialog.Builder(this).setMessage(msg).setNegativeButton("Cancel",null)
@@ -56,7 +93,11 @@ class MainActivity:Activity() {
             runOnUiThread {
                 busy=false
                 if(!isDestroyed) result.fold(done) {
+                    if(it is Denied) { cloud.clear(); locked() }
+                    if(it is Conflict) { resolveConflict(); return@runOnUiThread }
                     toast(when(it) {
+                        is Quota -> "Free quota or size limit reached. Local changes kept."
+                        is Denied -> "Access denied. Sign in again."
                         is IllegalArgumentException -> it.message?:"درست معلومات درج کریں"
                         is android.database.sqlite.SQLiteConstraintException -> "Linked record. Check history."
                         else -> "عمل ناکام ہوا۔ فائل یا اندراج چیک کریں۔"
@@ -66,7 +107,12 @@ class MainActivity:Activity() {
         }
     }
     fun refresh(action:()->Unit={ if(stack.isEmpty()) root { dashboard() } else render() }) {
-        work({ store.book() to store.settings() }) {
+        work({ Triple(store.book(),store.settings(),store.state()) }) {
+            syncStatus=when {
+                it.third.second -> "Pending"
+                !cloud.online -> "Offline"
+                else -> "Synced"
+            }
             book=it.first
             currency=it.second.first
             days=it.second.second
@@ -152,7 +198,7 @@ class MainActivity:Activity() {
             orientation=LinearLayout.VERTICAL; fitsSystemWindows=true; setBackgroundColor(Gold.page)
         }
         setContentView(layout)
-        layout.box(true).apply {
+        toolbar=layout.box(true).apply {
             setBackgroundColor(Gold.soft)
             label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
             btn("Search") { go { listing(null) } }
@@ -162,23 +208,23 @@ class MainActivity:Activity() {
         body=Box(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(16)) }
         scroll.addView(body)
         layout.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        layout.box(true).apply {
+        navigation=layout.box(true).apply {
             btn("Dashboard",true) { root { dashboard() } }
             btn("Sale") { form(Entry(Sale)) }
             btn("History") { root { listing(Sale) } }
             btn("Menu") { root { menu() } }
         }
-        store=Store(applicationContext)
-        body.label("Opening local ledger…")
-        refresh { root { dashboard() } }
+        startSession()
     }
     override fun onDestroy() {
-        executor.execute { store.close() }
+        handler.removeCallbacks(lock)
+        if(::store.isInitialized) executor.execute { store.close() }
         executor.shutdown()
         super.onDestroy()
     }
     fun menu():Unit=with(body) {
         label("Main Menu",25)
+        accountMenu()
         box(true).apply {
             btn("♙  Customers") { go { listing(Customer) } }
             btn("♧  Vendors") { go { listing(Vendor) } }

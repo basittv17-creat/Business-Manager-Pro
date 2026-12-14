@@ -10,6 +10,13 @@ import org.robolectric.*
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
+class LocalScreen:MainActivity() {
+    override fun startSession() {
+        store=Store(applicationContext)
+        refresh { root { dashboard() } }
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],manifest=Config.NONE,qualifiers="w320dp-h568dp")
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
@@ -38,7 +45,7 @@ class ScreenTest {
     }
     @Test fun manualSaleWithShortcut() {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
-        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()
         a=controller.get()
         try {
             waitForData()
@@ -71,7 +78,7 @@ class ScreenTest {
     }
     @Test fun stockSaleAndVendorLedger() {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
-        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()
         a=controller.get()
         try {
             waitForData()

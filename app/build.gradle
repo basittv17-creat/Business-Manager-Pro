@@ -30,3 +30,4 @@ dependencies {
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }
 tasks.withType(Test).configureEach { testLogging { events 'passed','failed'; exceptionFormat 'full' } }
+tasks.withType(Test).configureEach { systemProperty 'robolectric.dependency.repo.url','https://repo.maven.apache.org/maven2' }
