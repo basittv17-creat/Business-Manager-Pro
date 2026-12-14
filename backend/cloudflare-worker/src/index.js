@@ -51,7 +51,7 @@ async function route(req, env) {
     return json({token:raw,expiresAt:expires,user:{id:u.id,email:u.email,name:u.display_name,role:u.role}});
   }
   const user=await auth(req,env);
-  if (path.startsWith("/auth/") && path!=="/auth/bootstrap" && !user) return fail("Authentication required",401);
+  if (!user && !["/health","/auth/signup","/auth/login","/admin/bootstrap"].includes(path)) return fail("Authentication required",401);
   if (req.method==="POST" && path==="/auth/logout") {
     if(!user) return fail("Authentication required",401);
     await env.DB.prepare("UPDATE sessions SET revoked_at=? WHERE id=?").bind(new Date().toISOString(),user.session_id).run();
