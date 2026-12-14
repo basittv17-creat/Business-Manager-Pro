@@ -62,6 +62,11 @@ class ScreenTest {
     private fun input(label:String,value:String) {
         views().filterIsInstance<EditText>().first { it.contentDescription==label }.setText(value)
     }
+    private fun clickStarting(label:String) {
+        val button=views().filterIsInstance<Button>().first { it.text.toString().startsWith(label) }
+        assertTrue(button.performClick())
+        waitForData()
+    }
     @Test fun defaultScreenIsLocked() {
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
         a=controller.get()
@@ -174,6 +179,41 @@ class ScreenTest {
 
             click("All Accounts")
             assertTrue(views().any { it.text.toString().contains("Client") })
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun employeeCanFindExistingCustomerAddProductAndSeePendingPayments() {
+        val email="employee@example.test"
+        RuntimeEnvironment.getApplication().deleteDatabase(Store.dbName(email))
+        val controller=Robolectric.buildActivity(LocalEmployeeScreen::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            val customer=a.store.write(Entry(Kind.Customer,name="Client",phone="03001234567",address="Main Market"))
+            a.refresh { a.root { a.menu() } }
+            waitForData()
+            assertTrue(a.syncPending)
+            click("New Sale")
+            click("Search / New Customer")
+            input("Search customer by name or phone","Cli")
+            clickStarting("Client")
+            assertTrue(views().any { it.contentDescription=="Purchase Date *" || it.text.toString()=="Purchase Date *" })
+            assertTrue(views().any { it.contentDescription=="App / Software *" })
+            assertTrue(views().any { it.contentDescription=="Purchase Price *" })
+            assertTrue(views().any { it.contentDescription=="Pending Payment" })
+            assertTrue(views().none { it.contentDescription=="Phone / Contact" || it.contentDescription=="Address" })
+            input("App / Software *","Second Product")
+            input("Purchase Price *","500")
+            input("Pending Payment","200")
+            click("Save Sale")
+            val sale=a.book.of(Kind.Sale).single()
+            assertEquals(customer,sale.party)
+            assertEquals("",sale.phone)
+            assertEquals("",sale.address)
+            assertEquals(20000L,a.book.due(sale))
+            a.root { a.dashboard() }
+            click("Pending Payments")
+            assertTrue(views().any { it.text.toString()=="Client" })
+            assertTrue(views().any { it.text.toString().contains("200.00") })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

@@ -22,7 +22,16 @@ fun MainActivity.adminPanel() {
                 val lastSync=employee.optLong("last_sync",0)
                 if(lastSync==0L) label("No records have synced")
                 else label("Last record sync: "+DateFormat.getDateTimeInstance().format(Date(lastSync)))
-                label("Offline or pending changes may be newer.")
+                val pending=employee.optLong("pending_changes",0)
+                val state=employee.optString("sync_state","UNKNOWN")
+                when {
+                    state=="PENDING" || pending>0 -> label("⚠ Pending local changes reported by devices: $pending")
+                    state=="SYNCED" -> label("Latest reported device state: Synced")
+                    else -> label("Device sync status has not been reported yet")
+                }
+                val statusAt=employee.optLong("sync_status_at",0)
+                if(statusAt>0) label("Last device status report: "+DateFormat.getDateTimeInstance().format(Date(statusAt)))
+                label("Offline devices can still contain newer local records.")
                 btn("View records") { go { employeeRecords(email) } }
             }
         }

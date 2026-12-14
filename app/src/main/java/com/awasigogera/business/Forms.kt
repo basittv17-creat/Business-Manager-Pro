@@ -29,7 +29,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
             var source=e.stock
             var manual=source==0L
             val mode=if(sale) box(true) else null
-            val day=if(!profile) calendar("Date *",e.date) else null
+            val day=if(!profile) calendar(if(sale) "Purchase Date *" else "Date *",e.date) else null
             val account=if(product) btn("") {} else null
             fun accountLabel() {
                 account?.text=(if(sale) "Customer *" else "Vendor")+"  ·  "+(book[party]?.name?:"Select")
@@ -40,10 +40,47 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                     accept(list.getOrNull(it-1)?.id?:0)
                 }
             }
-            account?.setOnClickListener { pick(if(sale) Customer else Vendor) { party=it; accountLabel() } }
+            val customerSearchBox=if(sale) box() else null
+            val customerSearch=customerSearchBox?.field("Search customer by name or phone")
+            val customerResults=customerSearchBox?.box()
+            customerSearchBox?.visibility=View.GONE
+            fun drawCustomerMatches() {
+                val results=customerResults ?: return
+                results.removeAllViews()
+                val query=customerSearch?.text?.toString()?.trim().orEmpty()
+                val matches=book.of(Customer).filter {
+                    query.isBlank() || it.name.contains(query,true) || it.phone.contains(query,true)
+                }
+                if(matches.isEmpty()) results.label("No matching customers")
+                matches.take(100).forEach { customer ->
+                    results.btn(customer.name+"  ·  "+customer.phone) {
+                        party=customer.id
+                        accountLabel()
+                        customerSearchBox?.visibility=View.GONE
+                    }
+                }
+            }
+            fun openCustomerSearch() {
+                customerSearchBox?.visibility=View.VISIBLE
+                drawCustomerMatches()
+                customerSearch?.requestFocus()
+            }
+            customerSearch?.changed(::drawCustomerMatches)
+            account?.setOnClickListener {
+                if(sale) openCustomerSearch()
+                else pick(Vendor) { party=it; accountLabel() }
+            }
             accountLabel()
-            if(product) btn(if(sale) "+ New Customer" else "+ New Vendor") {
-                form(Entry(if(sale) Customer else Vendor)) { party=it.id; accountLabel() }
+            if(product) btn(if(sale) "Search / New Customer" else "+ New Vendor") {
+                if(sale) openCustomerSearch()
+                else form(Entry(Vendor)) { party=it.id; accountLabel() }
+            }
+            customerSearchBox?.btn("+ Create New Customer") {
+                form(Entry(Customer)) {
+                    party=it.id
+                    accountLabel()
+                    customerSearchBox?.visibility=View.GONE
+                }
             }
             if(payment) label("For ${book[e.bill]?.code}  ·  ${book[book[e.bill]?.party?:0]?.name}",18)
             val stockBox=if(sale) box() else null
@@ -71,8 +108,9 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
             val ref=if(!profile) field(if(product) "Purchase Ref" else "Reference",e.ref) else null
             fun amount(title:String,n:Long)=field(title,if(n==0L && e.id==0L) "" else decimal(n),8194)
             val cost=if(product) amount(if(stock) "Unit Cost *" else "Cost",e.cost) else null
-            val price=if(!profile) amount(if(sale) "Sale Price *" else if(stock) "Suggested Sale Price" else "Amount *",e.price) else null
-            val paid=if(product) amount("Paid at entry",e.paid) else null
+            val price=if(!profile) amount(if(sale) "Purchase Price *" else if(stock) "Suggested Sale Price" else "Amount *",e.price) else null
+            val paid=if(product && !sale) amount("Paid at entry",e.paid) else null
+            val pendingPayment=if(sale) amount("Pending Payment",if(e.id==0L) 0L else book.due(e)) else null
             fun EditText?.value()=this?.text?.toString()?.trim().orEmpty()
             fun EditText?.number()=cents(value().ifBlank { "0" })
             if(product) {
@@ -80,11 +118,15 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                 fun compute() {
                     summary.text=runCatching {
                         val total=if(stock) Math.multiplyExact(cost.number(),qty.value().toLong()) else price.number()
+                        val receipts=if(sale && e.id!=0L) book.rows.filter { it.bill==e.id }.sumOf { it.price } else 0L
+                        val due=if(sale) {
+                            if(pendingPayment.value().isBlank()) total-e.paid-receipts else pendingPayment.number()
+                        } else total-paid.number()-receipts
                         (if(stock) "Purchase "+money(total) else "Profit "+money(total-cost.number()))+
-                            "   ·   Due "+money(total-paid.number()-book.rows.filter { e.id!=0L && it.bill==e.id }.sumOf { it.price })
+                            "   ·   Due "+money(due)
                     }.getOrDefault("Check amounts")
                 }
-                listOfNotNull(qty,cost,price,paid).forEach { it.changed(::compute) }
+                listOfNotNull(qty,cost,price,paid,pendingPayment).forEach { it.changed(::compute) }
                 compute()
             }
             val start=if(product) calendar("Activation Date",e.start) else null
@@ -134,9 +176,17 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                     require(manual || book[source]?.expiry.isNullOrEmpty() || expiry?.tag!="") { "Stock requires expiry" }
                     val count=if(stock) requireNotNull(qty.value().toIntOrNull()) { "Enter quantity" } else 1
                     require(count in 1..100000) { "Check quantity" }
+                    val receipts=if(sale && e.id!=0L) book.rows.filter { it.bill==e.id }.sumOf { it.price } else 0L
+                    val pendingDue=if(sale) {
+                        if(pendingPayment.value().isBlank()) price.number()-e.paid-receipts else pendingPayment.number()
+                    } else 0L
+                    require(!sale || pendingDue in 0L..(price.number()-receipts)) {
+                        "Pending payment cannot exceed the remaining purchase price"
+                    }
                     e.copy(name=name.value(),phone=phone.value(),address=address.value(),party=party,vendor=vendor,stock=if(manual) 0 else source,
                         date=day?.tag?.toString()?:e.date,qty=count,cost=cost.number(),price=price.number(),
-                        paid=if(stock && party==0L && paid.value()=="") cost.number()*count else paid.number(),
+                        paid=if(sale) price.number()-pendingDue-receipts
+                            else if(stock && party==0L && paid.value()=="") cost.number()*count else paid.number(),
                         start=start?.tag?.toString().orEmpty(),expiry=expiry?.tag?.toString().orEmpty(),
                         ref=ref.value(),method=method?.text?.toString()?.trim()?:"Cash",notes=notes.value(),
                         login=login.value(),secret=password?.text?.toString().orEmpty())

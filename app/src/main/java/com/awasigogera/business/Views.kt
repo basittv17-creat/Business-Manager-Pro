@@ -102,6 +102,7 @@ fun MainActivity.detail(id:Long) {
             }
         }
         if(e.kind==Sale || e.kind==Customer) btn("WhatsApp") { whatsapp(e) }
+        if(e.kind==Customer) btn("Add Product / Sale",true) { form(Entry(Sale,party=e.id)) }
         if(e.kind==Sale || e.kind==Stock) {
             ledger(id)
             if(e.kind==Stock && book.left(e)>0 && !e.expired) btn("Sell one unit",true) {
@@ -139,6 +140,7 @@ fun MainActivity.dashboard() {
     with(body) {
         label("Dashboard",25)
         val summaryPanel=box()
+        btn("Pending Payments") { go { pendingPayments() } }
         val search=field("Search alerts")
         val day=calendar("Calendar",today())
         var reverse=false
@@ -185,6 +187,25 @@ fun MainActivity.dashboard() {
             override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
         })
         draw()
+    }
+}
+fun MainActivity.pendingPayments() {
+    with(body) {
+        label("Pending Payments",24)
+        val balances=book.of(Customer).mapNotNull { customer ->
+            val due=book.of(Sale).filter { it.party==customer.id }.sumOf { book.due(it) }
+            if(due>0L) customer to due else null
+        }.sortedByDescending { it.second }
+        label("${balances.size} customers • Total pending "+money(balances.sumOf { it.second }),17)
+        if(balances.isEmpty()) label("No pending payments")
+        balances.forEach { (customer,due) ->
+            box(card=true).apply {
+                label(customer.name,18)
+                if(customer.phone.isNotBlank()) label(customer.phone)
+                label("Pending Payment • "+money(due),18)
+                btn("View account") { go { detail(customer.id) } }
+            }
+        }
     }
 }
 fun MainActivity.reports() {

@@ -100,19 +100,24 @@ class StoreTest {
     }
     @Test fun queueSurvivesReopenAndRetainsRecordIdentity() {
         val id=store.write(Entry(Customer,name="C"))
+        assertEquals(1,store.pendingCount())
         val first=store.next()!!
         store.close()
         assertEquals(first.toString(),store.next()!!.toString())
         store.write(store.book()[id]!!.copy(name="Updated"))
+        assertEquals(2,store.pendingCount())
         store.acknowledge(first,1)
+        assertEquals(1,store.pendingCount())
         val second=store.next()!!
         assertEquals(first.getString("uuid"),second.getString("uuid"))
         assertNotEquals(first.getString("op"),second.getString("op"))
         assertEquals(1,second.getInt("version"))
         assertEquals("Updated",second.getJSONObject("data").getString("name"))
         store.acknowledge(second,2)
+        assertEquals(0,store.pendingCount())
         assertNull(store.next())
         store.write(store.book()[id]!!,true)
+        assertEquals(1,store.pendingCount())
         assertTrue(store.next()!!.isNull("data"))
     }
     @Test fun v2MigrationPreservesBalancesAndEncryptedFields() {

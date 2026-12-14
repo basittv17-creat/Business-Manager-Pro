@@ -28,9 +28,18 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         private set
     private fun session()=prefs.getString("session",null)?.let { JSONObject(vault.open(it)) }
     fun sessionId()=prefs.getString("id","").orEmpty()
+    fun deviceId():String {
+        prefs.getString("device",null)?.let { return it }
+        val value=UUID.randomUUID().toString()
+        check(prefs.edit().putString("device",value).commit())
+        return value
+    }
     fun clear() {
         online=false
-        check(prefs.edit().clear().commit())
+        val device=prefs.getString("device",null)
+        val editor=prefs.edit().clear()
+        if(device!=null) editor.putString("device",device)
+        check(editor.commit())
     }
     private fun request(path:String,data:JSONObject=JSONObject(),authorized:Boolean=true):JSONObject {
         val token=if(authorized)session()?.getString("token")?:throw Denied() else null
@@ -149,6 +158,14 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         request("/admin/records",JSONObject().put("employee",employee).put("kind",kind)
             .put("search",search).put("from",from).put("to",to).put("offset",offset))
     fun status(email:String,status:String)=request("/owner/status",JSONObject().put("email",email).put("status",status))
+    fun reportSyncStatus(owner:String,store:Store) {
+        if(!online || sessionId().isBlank()) return
+        val queued=store.pendingCount()
+        val pending=if(store.state().second) maxOf(queued,1) else queued
+        request("/sync/status",JSONObject().put("owner",owner).put("device",deviceId())
+            .put("pendingCount",pending).put("localRevision",store.state().first)
+            .put("state",if(pending>0) "PENDING" else "SYNCED"))
+    }
     fun sync(user:Identity,owner:String,store:Store,acceptRemote:Boolean=false) {
         check(online && !user.change && user.email==owner)
         if(!acceptRemote)while(true){

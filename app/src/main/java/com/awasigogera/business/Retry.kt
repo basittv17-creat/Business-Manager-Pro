@@ -17,7 +17,13 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
                 if(u==null) return if(cloud.sessionId()==session) retryTransient() else Result.failure()
                 if(!cloud.online) return retryTransient()
                 if(u.change || u.email!=owner) return Result.failure()
-                cloud.sync(u,owner,db)
+                runCatching { cloud.reportSyncStatus(owner,db) }
+                try { cloud.sync(u,owner,db) }
+                catch(e:Exception) {
+                    runCatching { if(cloud.online) cloud.reportSyncStatus(owner,db) }
+                    throw e
+                }
+                runCatching { cloud.reportSyncStatus(owner,db) }
             }
             Result.success()
         } catch(_:java.io.IOException) { retryTransient() }

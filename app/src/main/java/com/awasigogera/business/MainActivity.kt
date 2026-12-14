@@ -21,6 +21,7 @@ private object Gold {
     val primary=Color.parseColor("#DFB941")
     val border=Color.parseColor("#DABE70")
     val soft=Color.parseColor("#F6E6B3")
+    val alert=Color.parseColor("#C62828")
 }
 typealias Box=LinearLayout
 open class MainActivity:Activity() {
@@ -30,11 +31,26 @@ open class MainActivity:Activity() {
     lateinit var navigation:Box
     lateinit var toolbar:Box
     var syncStatus="Offline"
+    internal var syncPending=false
+    internal var syncFailed=false
+    internal var syncButton:Button?=null
     val handler=android.os.Handler(android.os.Looper.getMainLooper())
     private val lock=Runnable { recreate() }
+    private val autoSync=object:Runnable {
+        override fun run() {
+            if(user==null || isFinishing || isDestroyed) return
+            if(!busy) synchronize()
+            handler.postDelayed(this,60_000L)
+        }
+    }
+    private fun scheduleAutoSync() {
+        handler.removeCallbacks(autoSync)
+        if(user!=null) handler.postDelayed(autoSync,60_000L)
+    }
     override fun onResume() {
         super.onResume()
         val u=user?:return
+        scheduleAutoSync()
         if(u.until<=System.currentTimeMillis()) { recreate(); return }
         if(!busy) work({
             val verified=cloud.resume()
@@ -42,8 +58,15 @@ open class MainActivity:Activity() {
                 verified.admin==u.admin && ::store.isInitialized && store.state().second
             verified to pending
         }) { (verified,pending)->
-            if(applySession(verified)) enqueuePending(pending)
+            if(applySession(verified)) {
+                enqueuePending(pending)
+                scheduleAutoSync()
+            }
         }
+    }
+    override fun onPause() {
+        handler.removeCallbacks(autoSync)
+        super.onPause()
     }
     internal fun applySession(verified:Identity?):Boolean {
         val previous=user ?: return false
@@ -70,6 +93,7 @@ open class MainActivity:Activity() {
     }
     fun locked() {
         handler.removeCallbacks(lock)
+        handler.removeCallbacks(autoSync)
         user=null
         owner=""
         navigation.visibility=View.GONE; toolbar.visibility=View.GONE
@@ -88,6 +112,7 @@ open class MainActivity:Activity() {
         handler.removeCallbacks(lock)
         handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))
         store=Store(applicationContext,owner=owner,actor=u.email)
+        scheduleAutoSync()
         configureNavigation(u)
         navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
         refresh { root { if(u.admin) dashboard() else employeeHome() }; if(cloud.online) synchronize() else enqueuePending(false) }
@@ -171,6 +196,11 @@ open class MainActivity:Activity() {
                 busy=false
                 loading.visibility=View.GONE
                 if(!isDestroyed) result.fold(done) {
+                    if(it is Unavailable || it is Quota || it is java.io.IOException || it is Conflict) {
+                        syncFailed=true
+                        syncStatus="Failed"
+                        updateSyncIndicator(true)
+                    }
                     if(it is Denied) { cloud.clear(); locked() }
                     if(it is Conflict) { resolveConflict(); return@runOnUiThread }
                     toast(when(it) {
@@ -190,14 +220,31 @@ open class MainActivity:Activity() {
             syncStatus=when {
                 it.third.second -> "Pending"
                 !cloud.online -> "Offline"
+                syncFailed -> "Failed"
                 else -> "Synced"
             }
+            updateSyncIndicator(it.third.second)
             book=it.first
             if(it.third.second) enqueuePending()
             currency=it.second.first
             days=it.second.second
             action()
         }
+    }
+    internal fun updateSyncIndicator(pending:Boolean) {
+        syncPending=pending || syncFailed
+        val button=syncButton ?: return
+        val warning=syncPending
+        val fill=if(warning) Gold.alert else Gold.primary
+        button.background=android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(Gold.border),shape(fill),null)
+        button.setTextColor(if(warning) Color.WHITE else Gold.ink)
+        button.contentDescription=when {
+            warning -> "Update • Unsynchronized data or sync failure. Tap to synchronize."
+            syncStatus=="Offline" -> "Update • Offline. Local data remains saved."
+            else -> "Update • $syncStatus"
+        }
+        button.text="Update"
     }
     fun shape(fill:Int)=GradientDrawable().apply {
         setColor(fill); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Gold.border)
@@ -228,7 +275,7 @@ open class MainActivity:Activity() {
         it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Gold.border),
             shape(if(primary) Gold.primary else Gold.card),null)
         it.setPadding(dp(3),dp(6),dp(3),dp(6))
-        it.setOnClickListener { if(!busy && (stack.isNotEmpty() || s=="Refresh")) action() }
+        it.setOnClickListener { if(!busy && (stack.isNotEmpty() || s=="Update" || s=="Refresh")) action() }
         add(it)
     }
     fun Box.field(title:String,value:String="",type:Int=1)=EditText(this@MainActivity).also {
@@ -282,7 +329,9 @@ open class MainActivity:Activity() {
             setBackgroundColor(Gold.soft)
             label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
             btn("Search") { go { listing(null) } }
-            btn("Refresh") { refresh() }
+            syncButton=btn("Update") { synchronize() }.apply {
+                contentDescription="Update and synchronize local and Cloudflare data"
+            }
             lateinit var more:android.widget.Button
             more=btn("⋮") { overflow(more) }
             more.contentDescription="More"
@@ -308,6 +357,7 @@ open class MainActivity:Activity() {
     }
     override fun onDestroy() {
         handler.removeCallbacks(lock)
+        handler.removeCallbacks(autoSync)
         if(::store.isInitialized) executor.execute { store.close() }
         executor.shutdown()
         super.onDestroy()
@@ -315,6 +365,7 @@ open class MainActivity:Activity() {
     fun menu():Unit=with(body) {
         label("Main Menu",25)
         accountMenu()
+        btn("New Sale",true) { form(Entry(Sale)) }
         box(true).apply {
             btn("♙  Customers") { go { listing(Customer) } }
             btn("♧  Vendors") { go { listing(Vendor) } }

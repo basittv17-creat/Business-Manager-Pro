@@ -153,7 +153,7 @@ async function route(req,env){
   const offset=number(b.offset??0,0,1000000)
   if(path==="/admin/overview"){
     if(offset===0)await audit(u.id,"review-employees","organization",org).run()
-    return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales,(SELECT max(updated) FROM records WHERE org=u.organization_id AND owner=u.id) last_sync FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? AND u.role='EMPLOYEE' GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
+    return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales,(SELECT max(updated) FROM records WHERE org=u.organization_id AND owner=u.id) last_sync,coalesce((SELECT sum(s.pending_count) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) pending_changes,coalesce((SELECT max(s.updated_at) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) sync_status_at,CASE WHEN NOT EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id) THEN 'UNKNOWN' WHEN EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id AND s.pending_count>0) THEN 'PENDING' ELSE 'SYNCED' END sync_state FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? AND u.role='EMPLOYEE' GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
   }
   if(path==="/admin/records"){
     const employee=await account(address(b.employee))
@@ -193,10 +193,18 @@ async function route(req,env){
     await audit(u.id,"export-"+b.format,"user",u.id).run()
     return {ok:true}
   }
-  check(["/sync/push","/sync/pull","/customers"].includes(path),404)
+  check(["/sync/push","/sync/pull","/customers","/sync/status"].includes(path),404)
   check(address(b.owner)===u.email,403)
   const owner=u
   const scope=[org,owner.id]
+  if(path==="/sync/status"){
+    const device=id(b.device),pending=number(b.pendingCount,0,1000000)
+    const localRevision=number(b.localRevision,0),state=text(b.state,8)
+    check(["PENDING","SYNCED"].includes(state)&&(pending>0)===(state==="PENDING"))
+    await q("INSERT INTO sync_status(org,owner,device,pending_count,local_revision,state,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(org,owner,device) DO UPDATE SET pending_count=excluded.pending_count,local_revision=excluded.local_revision,state=excluded.state,updated_at=excluded.updated_at",
+      org,owner.id,device,pending,localRevision,state,now).run()
+    return {ok:true}
+  }
   const rev=(await one("SELECT revision FROM cursors WHERE org=? AND owner=?",...scope))?.revision||0
   if(path==="/sync/pull"||path==="/customers"){
     const rows=await all("SELECT r.uuid,r.local_id,r.version,r.deleted,r.payload,r.updated,c.email creator,a.email actor FROM records r JOIN users c ON c.id=r.created_by JOIN users a ON a.id=r.updated_by WHERE r.org=? AND r.owner=? "+(path==="/customers"?"AND r.kind='Customer' AND r.deleted=0 ":"")+"ORDER BY r.local_id LIMIT 50 OFFSET ?",...scope,offset)

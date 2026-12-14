@@ -212,16 +212,22 @@ fun MainActivity.accountMenu() {
 fun MainActivity.synchronize(accept:Boolean=false) {
     val u=user?:return
     if(busy)return
-    syncStatus="Failed"
+    syncStatus="Syncing"
+    updateSyncIndicator(syncPending)
     work({
         val verified=cloud.resume()
         if(verified!=null && !verified.change && verified.email==u.email &&
             verified.email==owner && verified.admin==u.admin && cloud.online) {
-            try { cloud.sync(verified,owner,store,accept) }
-            catch(e:Exception) {
+            runCatching { cloud.reportSyncStatus(owner,store) }
+            try {
+                cloud.sync(verified,owner,store,accept)
+            } catch(e:Exception) {
+                runCatching { if(cloud.online) cloud.reportSyncStatus(owner,store) }
                 if(e is java.io.IOException || e is Quota || e is Unavailable) enqueuePending(false)
                 throw e
             }
+            syncFailed=false
+            runCatching { cloud.reportSyncStatus(owner,store) }
         } else if(verified!=null && !cloud.online) enqueuePending(false)
         verified
     }) { if(applySession(it)) refresh() }

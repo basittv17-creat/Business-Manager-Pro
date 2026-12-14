@@ -277,6 +277,9 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
     fun state()=readableDatabase.rawQuery("SELECT revision, EXISTS(SELECT 1 FROM changes WHERE pending=1) FROM syncState",null).use {
         check(it.moveToFirst()); it.getLong(0) to (it.getInt(1)!=0)
     }
+    fun pendingCount()=readableDatabase.rawQuery("SELECT count(*) FROM outbox",null).use {
+        check(it.moveToFirst()); it.getInt(0)
+    }
     private val shared=listOf("id","kind","name","phone","date","party","stock","bill","qty","cost","price","paid",
         "start","expiry","method","ref","notes","vendor","created","updated","address")
     private val changeKeys=listOf("recordId","ownerUserId","createdByUserId","updatedByUserId","assignedEmployeeId","deleted","updatedAt")

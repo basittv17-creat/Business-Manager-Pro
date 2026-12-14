@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 
 
 export const sqlite=new DatabaseSync(':memory:')
-for(const file of ['0001_initial','0002_security','0003_google_verification'])sqlite.exec(readFileSync('migrations/'+file+'.sql','utf8'))
+for(const file of ['0001_initial','0002_security','0003_google_verification','0004_sync_status'])sqlite.exec(readFileSync('migrations/'+file+'.sql','utf8'))
 export const DB={
   prepare(sql){return {bind(...args){
     const st=sqlite.prepare(sql)
