@@ -860,3 +860,8 @@ Admin panel میں:
 - مالک کی واضح ہدایت کے مطابق پوری ایپ میں Android screenshot restriction ختم کریں۔ MainActivity سے FLAG_SECURE ہٹائیں؛ Login، کاروباری screens اور Admin screens پر معمول کی Android screen capture دستیاب ہو۔
 - موجودہ password masking، session protection، server-side role authorization اور database isolation برقرار رہیں۔ حساس معلومات والے screenshots شیئر نہ کریں۔
 - Welcome screen اور business dashboard کے regression tests میں FLAG_SECURE غیر فعال ہونے کی جانچ شامل کریں۔ تبدیلی main پر push کرکے موجودہ CI gates کے تحت واحد testing APK کی درخواست کریں؛ کامیابی صرف حقیقی CI نتیجے پر رپورٹ کریں۔
+
+### 27.15.8 App password length — 2026-12-15
+- مالک کی تازہ ہدایت: Admin اور employee کے نئے app password کی کم از کم حد 6 حروف، زیادہ سے زیادہ موجودہ 128 حروف؛ سابقہ 15 حروف اور 7 مختلف حروف کی شرط ختم۔ خالی یا control-character password قبول نہ کریں۔ طویل اور منفرد Admin password کی سفارش برقرار رکھیں۔
+- Sign Up، Change Password اور temporary setup کی مقامی validation اور متعلقہ ہدایات ہم آہنگ ہوں۔ Password hashing، موجودہ accounts، server-side roles، rate limits، session revocation اور database isolation میں کوئی تبدیلی نہ کریں۔ پہلے سے موجود password کی تبدیلی یا recovery خودکار طور پر نہ ہو۔
+- نئی validation کا regression test شامل کریں اور main پر gated testing APK کی درخواست دیں۔ بھولا ہوا Admin password صرف الگ محفوظ owner-authorized recovery سے تبدیل ہو؛ موجودہ records محفوظ رہیں۔

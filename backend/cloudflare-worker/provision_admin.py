@@ -38,8 +38,8 @@ if run([wrangler, "whoami"]).returncode:
 
 password = getpass.getpass("Initial Business Manager Pro temporary app password: ")
 confirm = getpass.getpass("Confirm temporary app password: ")
-if password != confirm or not 8 <= len(password) <= 128:
-    sys.exit("The temporary passwords must match and contain 8–128 characters.")
+if password != confirm or not 6 <= len(password.encode("utf-16-le")) // 2 <= 128 or not password.strip() or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in password):
+    sys.exit("The temporary passwords must match and contain 6–128 characters, without control characters.")
 
 # This is the exact two-stage KDF used by Android and the Worker.
 proof = hashlib.pbkdf2_hmac(
@@ -70,4 +70,4 @@ try:
 finally:
     pathlib.Path(path).unlink(missing_ok=True)
 
-print("Admin provisioned. Sign in once, then immediately choose a strong new app password (15–128 characters, at least 7 distinct characters).")
+print("Admin provisioned. Sign in once, then immediately choose a strong new app password (6–128 characters; a longer, unique password is recommended).")

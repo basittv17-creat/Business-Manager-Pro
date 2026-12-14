@@ -151,6 +151,16 @@ class ScreenTest {
             assertEquals(0L,a.book.due(a.book.of(Kind.Sale).single()))
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun newPasswordLengthPolicy() {
+        assertFalse(validNewPassword("abc12".toCharArray()))
+        assertTrue(validNewPassword("abc123".toCharArray()))
+        assertTrue(validNewPassword("abcdef".toCharArray()))
+        assertTrue(validNewPassword("longer-unique-password".toCharArray()))
+        assertTrue(validNewPassword("a".repeat(128).toCharArray()))
+        assertFalse(validNewPassword("a".repeat(129).toCharArray()))
+        assertFalse(validNewPassword("      ".toCharArray()))
+        assertFalse(validNewPassword(("abcde"+0.toChar()).toCharArray()))
+    }
     @Test fun csvEscaping() {
         assertEquals("\"'=1+1\"",csv("=1+1"))
         assertEquals("\"a\"\"b\"",csv("a\"b"))

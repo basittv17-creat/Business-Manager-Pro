@@ -54,7 +54,7 @@ private fun EditText.protect() {
     importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     setTextIsSelectable(false)
 }
-internal fun strong(chars:CharArray)=chars.size in 15..128 && chars.toSet().size>=7 && chars.none { it.isISOControl() }
+internal fun validNewPassword(chars:CharArray)=chars.size in 6..128 && chars.none { it.isISOControl() } && chars.any { !it.isWhitespace() }
 private fun MainActivity.auth(mode:String,address:String="") {
     val admin=mode=="admin"
     val login=admin||mode=="login"
@@ -82,8 +82,8 @@ private fun MainActivity.auth(mode:String,address:String="") {
         val name=if(signup)field("Display name *") else null
         if(mode=="signup")label("Your authorized Admin can view synchronized business records, including customer names, phone numbers and addresses. Your email is an app login identifier, not a verified Google account.")
         val current=if(change)field("Current app password *","",129).apply { protect() } else null
-        if(bootstrap)label("Enter the one-time setup code provided for your Admin account. Your temporary app password will be changed immediately after setup.")
-        else if(!login)label("Use 15–128 characters with at least 7 different characters.")
+        if(bootstrap)label("Enter the one-time setup code provided for your Admin account. Use a temporary app password of 6–128 characters; change it immediately after setup.")
+        else if(!login)label("Use 6–128 characters. A longer, unique password is recommended, especially for Admin.")
         val pass=field(if(bootstrap) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply { protect() }
         val repeat=if(!login)field("Confirm app password *","",129).apply { protect() } else null
         btn(when {login->"Log In";bootstrap->"Create Admin";change->"Change password";else->"Create account"},true) {
@@ -97,8 +97,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
                 !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()->"Check email"
                 name!=null && display.length !in 2..100->"Check name"
                 input.isEmpty() || input.size>128->"Check app password"
-                bootstrap && input.size !in 8..128->"Temporary password must contain 8–128 characters"
-                !login && !bootstrap && !strong(input)->"Choose a stronger password"
+                !login && !validNewPassword(input)->"Use 6–128 characters for your app password"
                 bootstrap && !setupCode.matches(Regex("[0-9a-f]{64}"))->"Enter the one-time Admin setup code"
                 other!=null && !input.contentEquals(other)->"Passwords do not match"
                 prev!=null && (prev.isEmpty()||prev.contentEquals(input))->"Enter current and different new passwords"
