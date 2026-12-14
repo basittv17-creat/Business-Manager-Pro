@@ -6,6 +6,7 @@ import java.util.*;
 
 public final class DocumentCheck {
     public static void main(String[] args) throws Exception {
+        android.graphics.Typeface.class.getMethod("loadPreinstalledSystemFontMap").invoke(null);
         List<String> lines = new ArrayList<>();
         for (int i=0; i<120; i++) lines.add("Entry "+i);
         PageRange selected = new PageRange(1,1);
