@@ -29,7 +29,10 @@ class LocalEmployeeScreen:MainActivity() {
         refresh { root { employeeHome() } }
     }
     override fun onResume() {
-        // This screen uses a local test identity; skip the production Worker revalidation.
+        // Preserve Android lifecycle while skipping production Worker revalidation for this local fixture.
+        val identity=user
+        user=null
+        try { super.onResume() } finally { user=identity }
     }
 }
 
