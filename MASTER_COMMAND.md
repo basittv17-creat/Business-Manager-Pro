@@ -406,3 +406,136 @@ Customers، Vendors، Stock، Expenses & Purchases، Reports اور Settings ک�
 - APK build ناکام ہو تو پہلے وجہ درست کریں، دوبارہ verification کریں، پھر APK بنائیں۔
 - آخری رپورٹ میں final commit SHA، verification/build status، APK کا درست repository/artifact path اور اگر کوئی باقی limitation ہو تو واضح لکھیں۔
 - صارف کو پیش رفت کے دوران بتایا جائے کہ کون سے حصے مکمل اور push ہوئے ہیں؛ 100% coding اور آخری APK تیار ہونے سے پہلے ایپ کو مکمل نہ کہا جائے۔
+
+
+## 26. Multi-User Login، Admin Panel، Employee Roles اور Cloud Sync — 2026-12-14
+
+**یہ نئی user-approved requirement ہے اور سابقہ sections 3، 15، 16 اور 19 میں موجود “login/cloud sync ابھی شامل نہ کریں” والی پابندی کو اس feature کے لیے supersede کرتی ہے۔** باقی offline-first، Golden UI، package ID، security اور صرف ایک APK والی تمام شرائط برقرار رہیں گی۔
+
+### 26.1 مطلوبہ استعمال اور App Distribution
+- ایپ فی الحال صرف مالک اور اس کے مجاز ملازمین کے private/internal business use کے لیے ہے؛ Play Store یا کسی public app store پر upload کرنا مطلوب نہیں۔
+- Android package ID لازماً `com.awasigogera.business` رہے۔
+- App کے اندر multi-user authentication اور role-based access control (RBAC) نافذ کریں۔
+- App کو public registration system نہ بنائیں؛ صرف Admin کے بنائے/منظور کیے ہوئے employee accounts داخل ہو سکیں۔
+- Private distribution کا مطلب یہ نہیں کہ customer data یا login security کو کمزور کیا جا سکتا ہے؛ authentication، authorization، encryption اور backup لازمی رہیں گے۔
+
+### 26.2 Menu اور Login Navigation
+Menu/three-dots (⋮) میں کم از کم یہ options ہوں:
+1. Language
+2. Privacy Policy
+3. About App
+4. Admin Panel (صرف Admin role کو دکھائیں/کھولنے دیں)
+5. Employee Login / Account (حالت کے مطابق Sign in، Account details یا Logout)
+
+Menu item چھپانا اکیلا security نہیں ہے؛ ہر admin operation کو backend/database security rules میں بھی Admin role سے protect کریں۔
+
+### 26.3 Authentication
+- Employee پہلی مرتبہ اپنے منظور شدہ email/Gmail account سے sign in کرے۔
+- Google account authentication ترجیحی طریقہ ہے؛ Google Identity/Credential Manager یا supported OAuth sign-in flow استعمال کریں۔ Google کا اصل Gmail password ایپ میں کبھی collect، transmit، log یا locally store نہ کریں۔
+- اگر الگ email/password login منتخب کیا جائے تو Firebase Authentication جیسے معتبر provider کے ذریعے ہو؛ password خود implement یا plain text میں store نہ کریں۔
+- Admin اور Employee دونوں کی identity ایک معتبر authentication provider سے verify ہو۔
+- Successful first login کے بعد secure authentication session/token کو Android Keystore-backed storage میں محفوظ/managed رکھیں تاکہ عام app restart پر بار بار login نہ مانگا جائے۔
+- Explicit Logout پر local auth session/token revoke/clear کریں؛ اگلی بار دوبارہ authentication ضروری ہو۔
+- App reinstall، token expiry، account disabled یا security revocation کی صورت میں دوبارہ sign-in/reauthentication لازم ہو۔
+- Offline mode میں پہلے سے authenticated user کو صرف اسی device پر محفوظ شدہ اور اس کے مجاز local data تک رسائی دیں؛ پہلی مرتبہ sign-in، نئے device sign-in، role changes اور server-side admin actions کے لیے internet ضروری ہو۔
+- Offline login کو نئی identity verification یا revoked/disabled account کو bypass کرنے کا ذریعہ نہ بنائیں۔
+
+### 26.4 Roles اور Access Control
+کم از کم دو roles:
+- **ADMIN:** مالک/منتظم؛ تمام مجاز ملازمین، customers، vendors، stock، sales، transactions، reports اور audit records دیکھ/منظم کر سکتا ہے۔
+- **EMPLOYEE:** صرف اپنے account/assigned scope کے مطابق کام کرے؛ default طور پر اپنے بنائے یا اپنے assigned customers/sales/records دیکھ سکے۔ دوسرے ملازمین کے records، employee list، admin controls یا admin settings تک رسائی نہ ہو۔
+
+تمام records میں مناسب `ownerUserId`، `createdByUserId`، `updatedByUserId` اور جہاں ضرورت ہو `assignedEmployeeId` محفوظ کریں۔ Queries اور security rules میں user scope نافذ ہو۔ Client-side UI filtering کافی نہیں؛ backend/cloud database security rules لازمی ہیں۔
+
+### 26.5 Admin Panel
+Admin panel میں:
+- Total Employees، Active/Disabled Employees اور Total Customers summary۔
+- Employees list: display name، verified email، role، account status، creation/last activity metadata۔
+- Employee create/invite، activate، deactivate، role/assignment manage اور access revoke۔
+- All Customers list؛ customer name، contact details، address اور متعلقہ business records۔
+- Customer search/filter اور customer detail/history۔
+- Admin کی طرف سے customer record edit؛ deletion صرف confirmation، audit log اور financial/data integrity rules کے ساتھ۔
+- Employee-wise customer counts اور متعلقہ sales/transactions overview۔
+- Sales، stock، vendor، payment/dues اور reports کے لیے role-authorized overview۔
+- Admin changes کی audit history: actor، action، record type/ID، timestamp اور مناسب before/after summary۔
+- Passwords، OAuth tokens یا دوسرے secrets کبھی Admin panel میں دکھائے نہ جائیں۔
+- Admin کسی employee کا password دیکھ یا retrieve نہ کر سکے؛ صرف account reset/re-invite flow شروع کر سکے۔
+
+### 26.6 Admin Bootstrap اور Account Provisioning
+- پہلے Admin account کی شناخت محفوظ configuration سے verify ہو؛ کوئی default password، hard-coded secret یا hidden backdoor نہ ہو۔
+- ابتدائی Admin email/identity کو project setup کے وقت explicit configuration کے ذریعے allowlist/role assignment دیا جائے۔ اصل Admin Gmail صارف سے حاصل کیے بغیر فرض یا hard-code نہ کریں۔
+- عام Employee خود کو Admin نہیں بنا سکے۔
+- Employee accounts صرف Admin invitation/approval کے بعد فعال ہوں۔
+- Admin role assignment اور role changes صرف trusted backend/admin process سے ہوں؛ عام Android client کو اپنے لیے role claim لکھنے کی اجازت نہ ہو۔
+- Setup documentation میں initial Admin bootstrap کے واضح، محفوظ steps شامل کریں۔
+
+### 26.7 Cloud Sync اور Google Drive / Google Sheets
+- Cloud sync نافذ کریں تاکہ مجاز devices کے درمیان approved business data sync ہو سکے۔
+- تجویز کردہ بنیادی architecture: Firebase Authentication + Cloud Firestore (یا equivalent secure managed backend) بطور authenticated sync/data layer؛ Android SQLite مقامی offline cache رہے۔
+- Google Sheets کو reporting/export/sync destination اور Google Drive کو backup/export destination کے طور پر integrate کریں، جہاں API/OAuth permissions اور free quotas اجازت دیں۔
+- Sheets/Drive کو براہ راست public writable endpoint نہ بنائیں؛ ہر sync request کی user identity، role اور record ownership verify کریں۔
+- Google APIs کے لیے minimum OAuth scopes استعمال کریں۔ Admin-owned central spreadsheet/Drive folder یا واضح طور پر authorized owner account استعمال کریں؛ ملازم کے ذاتی Drive میں کاروباری data خاموشی سے upload نہ کریں۔
+- Admin کو central approved data اور employee-wise records دیکھنے کی سہولت ہو۔
+- Sync status واضح دکھائیں: Synced، Pending، Offline، Failed؛ retry queue اور conflict resolution نافذ کریں۔
+- ہر record کے لیے stable ID، updatedAt، updatedBy، version/sync metadata رکھیں تاکہ duplicate records یا overwrites سے بچا جا سکے۔
+- Delete operations کے لیے tombstone/soft-delete یا equivalent sync-safe strategy استعمال کریں۔
+- Passwords، license secrets اور OAuth tokens کو Google Sheets، plain text exports یا logs میں sync نہ کریں۔ انتہائی حساس credential fields کو یا تو cloud سے خارج رکھیں یا مناسب encryption کے ساتھ الگ secure handling کریں۔
+- Cloud Firestore/backend کو primary shared multi-user data source بنائیں؛ Google Sheets کو بنیادی relational database یا security boundary نہ سمجھیں۔
+- Google Drive/Sheets API quotas، account limits اور ممکنہ billing changes کی جانچ کریں۔ کسی service کو “ہمیشہ لامحدود مفت” قرار نہ دیں۔
+
+### 26.8 Free Tier اور Cost Controls
+- جہاں ممکن ہو Firebase/Google کے free quotas اور free APIs استعمال کریں۔
+- استعمال شروع کرنے سے پہلے موجودہ pricing، quotas، authentication limits، Firestore reads/writes/storage اور Drive/Sheets API limits verify کریں۔
+- Cloud Functions یا کسی ایسی integration کو لازمی نہ بنائیں جس کے لیے billing account/paid plan درکار ہو، جب تک صارف واضح منظوری نہ دے۔
+- Free quota ختم ہونے یا billing درکار ہونے پر sync کو محفوظ طریقے سے روکیں/محدود کریں، واضح warning دکھائیں اور local offline data برقرار رکھیں؛ خفیہ charges یا خودکار paid upgrade نہ ہو۔
+- App کو اس طرح design کریں کہ کم ملازمین اور محدود کاروباری records کے لیے کم cloud usage ہو؛ unnecessary polling اور repeated full-database sync سے گریز کریں۔
+
+### 26.9 Data Privacy، Employee Monitoring اور Audit Policy
+- ملازمین کو واضح بتایا جائے کہ business records اور متعلقہ account activity (مثلاً record create/edit/delete، sync اور login events) کاروباری انتظام اور security کے لیے record ہو سکتی ہے۔
+- صرف کام سے متعلق ضروری audit metadata جمع کریں؛ خفیہ surveillance، ذاتی Gmail/Drive کی غیر متعلقہ نگرانی، contacts/SMS/location collection یا غیر ضروری device tracking نہ کریں۔
+- Customer names، phone numbers، addresses اور financial records کو confidential business data سمجھیں۔
+- Data in transit کے لیے HTTPS/TLS اور local sensitive data کے لیے Android Keystore-backed encryption استعمال کریں۔
+- Admin access بھی authenticated، auditable اور least-privilege ہو۔
+- Privacy Policy میں cloud sync، Google sign-in، data categories، purpose، retention، employee/admin access اور account removal/deactivation کے طریقے واضح لکھیں۔
+- Logout پر session ختم ہو، مگر مقامی کاروباری database کو خاموشی سے delete نہ کریں؛ shared device کے لیے app lock/secure local profile اور account-scoped data protection نافذ کریں۔
+- Account disable/revoke ہونے پر اگلی online verification پر access ختم ہو؛ offline cached data کے لیے مناسب expiry/lock policy نافذ کریں۔
+
+### 26.10 Local SQLite اور Sync Integration
+- Existing SQLite offline-first data model برقرار رکھیں، مگر authenticated user/employee IDs اور sync metadata کے لیے versioned migrations شامل کریں۔
+- Local records کو user/tenant scope کے ساتھ محفوظ کریں؛ ایک device پر دوسرے employee کا account استعمال ہونے پر data leakage نہ ہو۔
+- Background sync صرف مناسب Android WorkManager constraints کے ساتھ؛ network unavailable ہو تو local operations چلتے رہیں اور pending queue محفوظ رہے۔
+- Conflict resolution واضح ہو؛ مالی transactions کو blind last-write-wins سے overwrite نہ کریں۔
+- Admin edits، employee edits، deletion اور role changes تمام devices تک محفوظ انداز میں propagate ہوں۔
+- Sync failure سے local data ضائع نہ ہو؛ retry، duplicate prevention اور integrity checks لازمی ہوں۔
+
+### 26.11 Testing اور Acceptance Criteria
+1. پہلی مرتبہ approved Google/email identity سے login کامیاب ہو۔
+2. App restart پر valid session برقرار رہے اور بار بار password نہ مانگے۔
+3. Explicit Logout کے بعد دوبارہ login لازم ہو۔
+4. Employee خود کو Admin role نہ دے سکے۔
+5. Employee Admin Panel، employee list یا دوسرے employees کے private records تک رسائی نہ کر سکے، چاہے وہ براہ راست screen/deep link یا API request کرے۔
+6. Admin تمام authorized employees اور customers دیکھ اور مجاز edits کر سکے۔
+7. Admin کی تبدیلی دوسرے authorized devices تک sync ہو۔
+8. Offline customer/sale entry محفوظ ہو اور internet واپس آنے پر duplicate کے بغیر sync ہو۔
+9. Disabled employee اگلی online authorization check پر block ہو۔
+10. Sync conflict، duplicate request، network failure اور API quota error safely handle ہوں۔
+11. Local database، cloud records، exports اور audit log میں passwords/tokens نہ آئیں۔
+12. Google Sheets/Drive scopes اور permissions کم سے کم ہوں اور صرف منظور شدہ business data sync ہو۔
+13. Free-tier limit/billing threshold کے حالات میں کوئی غیر منظور شدہ charge نہ ہو اور local data محفوظ رہے۔
+14. Admin/Employee privacy notices اور account logout/deactivation flows test ہوں۔
+
+### 26.12 Implementation Order
+1. پہلے موجودہ project اور database کا audit کریں۔
+2. Authentication provider اور secure Admin bootstrap design کریں۔
+3. SQLite schema میں user ownership/sync migrations شامل کریں۔
+4. Role-based backend security rules نافذ کریں؛ پھر UI screens بنائیں۔
+5. Employee login/session/logout flow مکمل کریں۔
+6. Admin panel، employee management اور customer overview بنائیں۔
+7. Cloud sync اور offline conflict/retry logic نافذ کریں۔
+8. Google Drive/Sheets integration کو minimum scopes اور quota checks کے ساتھ شامل کریں۔
+9. Security، privacy، multi-account، offline/online اور role-isolation tests چلائیں۔
+10. تمام source code اور documentation `main` branch پر push کریں۔
+
+**Completion rule:** Login screen یا Admin UI دکھا دینا کافی نہیں۔ یہ feature اسی وقت مکمل سمجھا جائے گا جب authentication، server-side role enforcement، employee data isolation، admin CRUD، secure sync، logout/revocation اور مذکورہ tests عملی طور پر کام کریں۔
+
+**APK restriction unchanged:** تمام مطلوبہ coding اور verification مکمل ہونے اور آخری source code `main` branch پر push ہونے کے بعد ہی صرف ایک final APK تیار کریں؛ کوئی AAB نہ بنائیں۔
