@@ -758,3 +758,34 @@ Admin panel میں:
 - صرف اسی وقت مالک سے رابطہ کرے جب واقعی ایسی لازمی معلومات/اجازت درکار ہو جو repository یا دستیاب configuration سے حاصل نہ ہو، مثلاً Google OAuth کی owner-only client configuration/consent، کسی اکاؤنٹ کی حقیقی authorization، یا موبائل پر physical install/manual test کا نتیجہ۔
 - ایسی رکاوٹ آنے پر باقی تمام آزاد اور محفوظ کام جاری رکھے؛ مکمل ہونے والے code کو `main` پر push کرے، blocker کی واضح فہرست دے، اور غیر مکمل feature کو مکمل ظاہر نہ کرے۔
 - کوئی paid option، billing، Play release signing، نیا external service یا غیر متعلقہ Cloudflare resource استعمال کرنے سے پہلے مالک کی واضح منظوری لازمی ہے؛ منظوری نہ ہو تو مفت متبادل یا محفوظ طور پر disabled حالت اختیار کرے۔
+
+
+## 27.13 مالک کی تازہ ہدایت — سادہ Read-only Admin Panel اور آخری Testing APK (2026-12-14)
+
+یہ سیکشن Admin کے اختیارات اور ملازمین کے کاروباری ریکارڈ کی مجاز نگرانی کے بارے میں سابقہ Sections 26 اور 27.12 پر مقدم ہے۔ باقی کاروباری modules، Golden UI، native Kotlin، package ID، offline-first SQLite، security، Google account isolation اور مفت وسائل کی تمام غیر متصادم شرائط برقرار رہیں۔
+
+### 27.13.1 Welcome screen اور صارف کے اکاؤنٹس
+- پہلی screen پر Log In، Sign Up اور اوپر دائیں تین ڈاٹس ہوں؛ تین ڈاٹس کا menu Privacy Policy، App Language، About اور Admin دکھائے۔
+- عام صارف اپنی Gmail address اور الگ Business Manager Pro app password سے محفوظ sign up/login کرے۔ Gmail یا Cloudflare dashboard کا حقیقی password ایپ میں کبھی نہ مانگیں۔
+- valid session محفوظ طریقے سے بحال ہو؛ مجاز کاروباری data entry، SQLite اور offline queue کام کرتے رہیں۔ جہاں account verification/approval ضروری ہے اس کی درست حالت دکھائیں؛ جعلی login یا sync success نہ دکھائیں۔
+
+### 27.13.2 Admin Login اور محدود Panel
+- تین ڈاٹس > Admin > Login سے الگ Admin Login screen کھلے۔ ابتدائی Admin email وہی رہے جو Section 27.9 میں مالک نے مقرر کی ہے۔
+- Admin کے لیے dedicated Cloudflare Worker/D1 پر app-specific credential ہو؛ Cloudflare dashboard یا Gmail کا password استعمال نہ ہو۔ Section 27.10 کا پہلے منتخب کردہ عارضی app password صرف protected private bootstrap میں مالک خود داخل کر سکتا ہے اگر محفوظ runtime input دستیاب نہ ہو۔ اسے کہیں commit، log، echo یا plaintext میں persist نہ کریں۔ صرف salted password hash محفوظ ہو؛ mailbox ownership verification کے بغیر Admin activation نہ ہو۔
+- پہلے کامیاب Admin login پر محفوظ password change screen لازمی ہو؛ مالک خود password تبدیل کرے، email برقرار رہے، پرانے sessions revoke ہوں۔
+- Admin Panel کا مقصد صرف تمام متعلقہ employee accounts کی فہرست اور ان کے مجاز کاروباری records دیکھ کر کام کی تصدیق کرنا ہے۔ Employee منتخب کریں، اس کے Customers، نام، فون، پتے، sales، vendors، stock، expenses، purchases، transactions/ledger اور دیگر app business records کی read-only list/detail، counts، search، date filters اور تازہ sync status دکھائیں۔
+- Admin کو employee کے records edit/delete کرنے، password/token/license secrets دیکھنے، private Gmail/Drive content پڑھنے یا غیر ضروری administrative settings کی سہولت نہ دیں۔ سابقہ approve/invite/activate/deactivate controls اگر account provisioning کے لیے لازم ہوں تو محفوظ owner-only operational setup میں رکھیں، سادہ read-only Admin Panel میں نہیں؛ account lifecycle کو غیر محفوظ یا ناممکن نہ بنائیں۔
+- Read-only پابندی محض UI نہیں: Worker پر Admin کے دوسرے employee کے workspace میں write/delete/export یا دیگر غیر منظور شدہ mutation requests مسترد کریں۔ معمول کے employee کو دوسرے employee کے records تک رسائی نہ ہو؛ Admin کا اپنا password change/logout محفوظ رہے۔ مجاز reads audit ہوں، audit میں حساس data نہ آئے۔
+
+### 27.13.3 کاروباری ریکارڈ کی مجاز cloud visibility
+- مالک نے واضح کیا ہے کہ ملازمین کے اسی app میں محفوظ business records کے مجاز read-only جائزے کے لیے Admin کو دستیابی چاہیے۔ پہلی registration/privacy policy پر ملازم کو واضح اطلاع دیں کہ app میں درج کاروباری names/addresses اور دیگر متعلقہ records authorized Admin دیکھ سکے گا؛ ذاتی Google content یا دوسری apps کا data شامل نہیں۔
+- Dedicated Cloudflare Worker/D1 کے tenant/employee-scoped sync کو اس مجاز read-only کاروباری جائزے کے لیے استعمال کریں؛ صرف ضروری business fields sync ہوں، password اور license credentials وغیرہ local encrypted رہیں۔ اس نئے مقصد کے لیے محدود business-record cloud copy کی اجازت ہے، غیر متعلقہ data نہیں۔
+- ہر صارف کی ذاتی Google Drive/Sheets کی الگ ownership اور authorized backup requirements Section 27.12 کے مطابق برقرار رہیں؛ Admin کو ان private files کا خودکار access نہ دیں۔ Google OAuth مکمل اور tested نہ ہو تو صاف unavailable دکھائیں؛ کوئی fake sync نہیں۔
+- Offline unsynced records Admin کو تبھی نظر آئیں گے جب مجاز sync کامیاب ہو؛ Panel میں last sync/pending/stale حالت واضح ہو۔ موجودہ records یا queue ضائع نہ کریں۔
+
+### 27.13.4 Completion اور APK
+- MASTER_COMMAND.md شروع سے آخر تک پڑھیں، تمام متصادم پرانے تقاضوں کو تازہ منظور شدہ Sections کے مطابق reconcile کریں، حقیقی Android/Worker code، D1 migrations، UI اور tests مکمل کریں، صرف documentation update کو completion نہ کہیں۔
+- Dedicated resources business-manager-pro-api اور business-manager-pro-prod (85194cf9-1be3-41ae-9f9e-da3a6c61924b) کے علاوہ کوئی Cloudflare resource تبدیل نہ کریں۔ کوئی paid plan، paid API، paid runner یا billing فعال نہ کریں؛ quotas پر local data محفوظ رکھیں۔
+- Read-only Admin access، employee isolation، mailbox verification، password change/revocation، offline CRUD، reconnect، conflicts، duplicate prevention، migrations، Kotlin compilation/lint، backend tests اور install/launch کی حقیقی جانچ کریں۔
+- مکمل اور verified code GitHub main پر push کریں۔ Section 27.12.1 کے مطابق صرف ایک installable debug/testing APK بنائیں، وہ بھی تمام مطلوبہ coding اور automated checks کامیاب ہونے کے بعد؛ کوئی AAB، Play publishing یا production signing نہیں۔ Package ID com.awasigogera.business برقرار رہے۔ APK کا حقیقی download link، version، size، SHA-256، commit SHA اور test status دیں۔
+- اگر Google OAuth، private Admin bootstrap، email verification، device testing یا کوئی لازمی access دستیاب نہ ہو تو باقی آزاد code مکمل کریں؛ رکاوٹ صاف رپورٹ کریں، ادھورے feature یا build کو کامیاب نہ کہیں اور حتمی APK gate bypass نہ کریں۔
