@@ -386,3 +386,23 @@ Customers، Vendors، Stock، Expenses & Purchases، Reports اور Settings ک�
 - اس mockup میں دکھائے گئے تمام records صرف layout examples ہیں؛ final app میں sample financial data hard-code نہ کریں۔ حقیقی database خالی ہونے پر zero/empty state دکھائیں۔
 
 **Reminder:** یہ UI reference، اس فائل کی باقی تمام requirements کے تابع ہے، خصوصاً package ID `com.awasigogera.business` اور final deliverable صرف ایک APK (AAB نہیں)۔
+
+
+## 25. مکمل کوڈنگ، GitHub Push اور آخری APK Build کی شرط — 2026-12-14
+
+### Development completion gate
+- ایپ کی تمام مطلوبہ screens، navigation، forms، validations، business logic، local data persistence، calculations، history، dashboard summaries، stock/customer/vendor workflows، exports اور error/empty states مکمل implement کیے جائیں۔
+- UI اور تمام controls کو حقیقی طور پر functional بنایا جائے؛ placeholder buttons، ادھورے screens، TODOs، dummy success messages یا صرف دکھاوے کے لیے موجود features قابلِ قبول نہیں۔
+- مکمل implementation Kotlin/Android native UI اور programmatic drawing/layout کے ذریعے ہو۔ کسی PNG، JPG، WebP یا دوسری raster image asset کو UI، icons، splash، onboarding یا decorative element کے طور پر شامل نہ کیا جائے۔ ضرورت کے مطابق Android vector drawables، XML shapes، Canvas یا native text/icons استعمال کیے جا سکتے ہیں۔
+- Golden theme، package ID `com.awasigogera.business`، سادہ/ہلکی UI اور باقی تمام سابقہ master-command requirements برقرار رہیں۔
+- ہر مرحلے کا مکمل source code GitHub کی `main` branch پر commit/push کیا جائے۔ نامکمل یا placeholder implementation کو مکمل قرار نہ دیا جائے۔
+- ہر feature کے بعد دستیاب build/lint/tests چلائیں اور errors درست کریں۔ اگر کسی ٹیسٹ یا device verification کو انجام دینا ممکن نہ ہو تو اسے صاف طور پر رپورٹ کریں؛ کامیابی کا جھوٹا دعویٰ نہ کریں۔
+
+### APK صرف آخری مرحلے میں
+- **APK build اس وقت تک شروع نہ کریں جب تک 100% مطلوبہ coding اور تمام source files کی آخری commit GitHub کی `main` branch پر push نہ ہو جائے۔**
+- 100% completion کا مطلب master command میں درج تمام لازمی features implemented، integrated اور دستیاب verification کے مطابق checked ہوں؛ صرف code push ہو جانا completion نہیں ہے۔
+- آخری مرحلے میں تازہ ترین `main` branch کو sync/checkout کر کے final verification کریں، پھر صرف ایک installable APK بنائیں۔
+- کوئی AAB، اضافی APK variant، bundle یا غیر ضروری build artifact تیار نہ کریں۔ واحد final deliverable APK ہو۔
+- APK build ناکام ہو تو پہلے وجہ درست کریں، دوبارہ verification کریں، پھر APK بنائیں۔
+- آخری رپورٹ میں final commit SHA، verification/build status، APK کا درست repository/artifact path اور اگر کوئی باقی limitation ہو تو واضح لکھیں۔
+- صارف کو پیش رفت کے دوران بتایا جائے کہ کون سے حصے مکمل اور push ہوئے ہیں؛ 100% coding اور آخری APK تیار ہونے سے پہلے ایپ کو مکمل نہ کہا جائے۔
