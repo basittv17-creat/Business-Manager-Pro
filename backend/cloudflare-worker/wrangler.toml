@@ -1,0 +1,9 @@
+name = "business-manager-pro-api"
+main = "src/index.js"
+compatibility_date = "2026-12-14"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "business-manager-pro-prod"
+database_id = "85194cf9-1be3-41ae-9f9e-da3a6c61924b"
+migrations_dir = "migrations"
