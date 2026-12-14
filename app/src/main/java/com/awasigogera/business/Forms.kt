@@ -12,6 +12,29 @@ fun EditText.changed(action:()->Unit) {
         override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
     })
 }
+fun MainActivity.customerStart() {
+    with(body) {
+        label("Find Existing Customer",24)
+        val search=field("Search customer by name or phone")
+        val results=box()
+        btn("Create New Customer",true) { form(Entry(Customer)) }
+        fun draw() {
+            results.removeAllViews()
+            val query=search.text.toString().trim()
+            val matches=book.of(Customer).filter {
+                query.isBlank() || it.name.contains(query,true) || it.phone.contains(query,true)
+            }
+            if(matches.isEmpty()) results.label("No matching customers")
+            matches.take(100).forEach { customer ->
+                results.btn(customer.name+"  ·  "+customer.phone) {
+                    form(Entry(Sale,party=customer.id))
+                }
+            }
+        }
+        search.changed(::draw)
+        draw()
+    }
+}
 fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
     work({ store.reveal(original) }) { e ->
         val panel=Box(this).apply { orientation=LinearLayout.VERTICAL }

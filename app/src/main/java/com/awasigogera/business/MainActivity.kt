@@ -159,7 +159,7 @@ open class MainActivity:Activity() {
         stack.clear()
         stack.add { employeeHome() }
         navigation.visibility=View.VISIBLE
-        form(Entry(Kind.Customer))
+        go { customerStart() }
     }
     internal lateinit var store:Store
     lateinit var book:Book
