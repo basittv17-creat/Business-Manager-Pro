@@ -227,7 +227,7 @@ open class MainActivity:Activity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Owner-approved: allow normal Android screenshots and screen recording.
         window.statusBarColor=Gold.ink
         val layout=Box(this).apply {
             orientation=LinearLayout.VERTICAL; fitsSystemWindows=true; setBackgroundColor(Gold.page)

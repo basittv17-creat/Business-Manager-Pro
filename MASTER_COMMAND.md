@@ -855,3 +855,8 @@ Admin panel میں:
 - Signed-in employees must not see an Admin menu item. Only a signed-in Admin may open the overflow's Admin submenu, which contains Admin Panel and Employee Access Setup. Server-side role checks remain mandatory; hiding controls is not authorization.
 - Employee accounts use the main Sign Up / Log In flow and their Business Manager Pro app password, never the Admin Login flow or Gmail password. Preserve existing employee accounts and D1 records while diagnosing login failures.
 - Do not claim employee login is fixed from account counts alone. Verify the actual login attempt and report its sanitized error; never request or expose passwords.
+
+### 27.15.7 اسکرین شاٹ کی اجازت — 2026-12-15
+- مالک کی واضح ہدایت کے مطابق پوری ایپ میں Android screenshot restriction ختم کریں۔ MainActivity سے FLAG_SECURE ہٹائیں؛ Login، کاروباری screens اور Admin screens پر معمول کی Android screen capture دستیاب ہو۔
+- موجودہ password masking، session protection، server-side role authorization اور database isolation برقرار رہیں۔ حساس معلومات والے screenshots شیئر نہ کریں۔
+- Welcome screen اور business dashboard کے regression tests میں FLAG_SECURE غیر فعال ہونے کی جانچ شامل کریں۔ تبدیلی main پر push کرکے موجودہ CI gates کے تحت واحد testing APK کی درخواست کریں؛ کامیابی صرف حقیقی CI نتیجے پر رپورٹ کریں۔

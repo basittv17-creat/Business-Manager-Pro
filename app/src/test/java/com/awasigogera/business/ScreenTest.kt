@@ -48,6 +48,7 @@ class ScreenTest {
         a=controller.get()
         waitForData()
         try {
+            assertEquals(0, a.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
             assertNull(a.user)
             assertTrue(views().any { it.text.toString()=="Sign Up" })
             assertTrue(views().any { it.text.toString()=="Log In" })
@@ -86,6 +87,7 @@ class ScreenTest {
         waitForData()
         try {
             waitForData()
+            assertEquals(0, a.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
             assertTrue(views().any { it.text.toString()=="Today Sales" })
             click("Sale")
             input("App / Software *","Business")
