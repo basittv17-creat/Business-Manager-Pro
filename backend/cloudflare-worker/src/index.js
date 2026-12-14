@@ -65,14 +65,31 @@ async function route(req,env){
   }
   const root=env.ADMIN_EMAIL?.toLowerCase()
   if(path==="/auth/config"){
-    return {method:"private-password",registration:"open",configured:!!root}
+    const owner=root?await account(root):null
+    return {method:"private-password",registration:"open",configured:!!root,adminExists:owner?.role==="ADMIN"}
   }
-  const publicPaths=["/auth/signup","/auth/login","/admin/login"]
+  const publicPaths=["/auth/signup","/auth/login","/admin/login","/admin/bootstrap"]
   if(publicPaths.includes(path)){
     await limit("ip:"+(req.headers.get("cf-connecting-ip")||"local"),60)
     const email=address(b.email)
     await limit(path+":"+email,10)
     const u=await account(email)
+    if(path==="/admin/bootstrap"){
+      check(root&&email===root,403)
+      check(!(await one("SELECT id FROM users WHERE organization_id=? AND role='ADMIN'",org))&&!u,409)
+      const code=text(b.bootstrapCode,64,64)
+      check(/^[a-f0-9]{64}$/.test(code),400)
+      const challenge=await one("SELECT proof,expires FROM challenges WHERE email=? AND purpose='bootstrap'",email)
+      check(challenge&&challenge.expires>now&&equal(challenge.proof,await hash("bmp-admin-bootstrap:v1:"+code)),401)
+      const name=text(b.name??"Owner",100,2).trim()
+      credential(b.proof)
+      const salt=random(),digest=await derive(b.proof,salt),uid=uuid()
+      await atomic(
+        q("DELETE FROM challenges WHERE email=? AND purpose='bootstrap' AND proof=? AND expires>?",email,challenge.proof,now),guard(),
+        q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,verified_at,must_change) SELECT ?,?,?,?, ?,?,'owner-provisioned','ADMIN','ACTIVE',NULL,1 WHERE NOT EXISTS(SELECT 1 FROM users WHERE organization_id=? AND role='ADMIN') AND NOT EXISTS(SELECT 1 FROM users WHERE organization_id=? AND email=?)",uid,org,email,name,digest,salt,org,org,email),guard(),
+        audit(uid,"bootstrap","user",uid))
+      return issue(await account(email))
+    }
     if(path.endsWith("/login")){
       const actual=await derive(b.proof,u?.password_salt||random())
       const adminLogin=path==="/admin/login"

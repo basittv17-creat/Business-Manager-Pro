@@ -64,6 +64,11 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
                 else->throw Unavailable()
         }
     }
+    fun bootstrapAdmin(email:String,code:String,password:CharArray):Identity {
+        val body=JSONObject().put("email",email).put("name","Owner")
+            .put("bootstrapCode",code).put("proof",stretch(email,password))
+        return remember(request("/admin/bootstrap",body,false),true)
+    }
     fun register(email:String,name:String,password:CharArray):Boolean {
         try {
             return request("/auth/signup",JSONObject().put("email",email).put("name",name)

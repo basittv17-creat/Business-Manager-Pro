@@ -16,10 +16,10 @@ if(process.env.D1_TEST){
 }
 const email='owner@gmail.com',a='a@gmail.com',b='b@gmail.com'
 const proof=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
-const old=proof(),newProof=proof()
+const old=proof(),newProof=proof(),bootstrapCode=proof()
 const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof()}
-const salt=proof()
-const adminHash=Buffer.from(await crypto.subtle.deriveBits({name:"PBKDF2",salt:new TextEncoder().encode(salt),iterations:12000,hash:"SHA-256"},await crypto.subtle.importKey("raw",new TextEncoder().encode(old),"PBKDF2",false,["deriveBits"]),256)).toString("hex")
+const bootstrapHash=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("bmp-admin-bootstrap:v1:"+bootstrapCode))).toString("hex")
+await DB.prepare("INSERT INTO challenges(email,purpose,proof,expires) VALUES(?,'bootstrap',?,?)").bind(email,bootstrapHash,Date.now()+3600000).run()
 async function call(path,data,token,expected=200){
   const body=JSON.stringify(data)
   const resp=await api.fetch(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),Authorization:'Bearer '+token,'cf-connecting-ip':crypto.randomUUID()},body}),env)
@@ -33,11 +33,13 @@ async function signup(addr,expected=200){
 test('owner-only provisioning, password gate, change and revocation',async()=>{
   await signup(email,403)
   await call('/admin/login',{email,proof:old},null,401)
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner'},null,401)
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode:"0".repeat(64)},null,401)
   assert.equal((await DB.prepare('select count(*) n from users').bind().first()).n,0)
-  await DB.prepare("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,must_change) VALUES(?,'bmp-main',?,'Owner',?,?,'owner-provisioned','ADMIN','ACTIVE',1)").bind(crypto.randomUUID(),email,adminHash,salt).run()
+  const s=await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode})
+  assert.equal(s.admin,true)
+  assert.equal(s.change,true)
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,409)
   await call('/auth/reset',{email,proof:newProof},null,401)
-  const s=await call('/admin/login',{email,proof:old})
   assert.equal(s.change,true)
   assert.equal((await call('/me',{},s.token)).change,true)
   await call('/admin/overview',{},s.token,403)
