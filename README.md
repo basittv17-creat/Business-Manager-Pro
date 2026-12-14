@@ -1,47 +1,32 @@
 # Business Manager Pro
 
-نجی کاروباری استعمال کے لیے Kotlin اور SQLite پر مبنی Android ایپ۔ پیکیج com.awasigogera.business۔ مکمل requirements کے لیے MASTER_COMMAND.md پڑھیں۔
+نجی Android ایپ، پیکیج `com.awasigogera.business`، سورس ورژن 1.0.0 (1)۔ مکمل ہدایات [MASTER_COMMAND.md](MASTER_COMMAND.md) میں محفوظ ہیں۔ اس دستاویز میں کوڈ کی ترتیب بیان ہوئی ہے۔ سرور کی موجودہ تعیناتی، سائننگ اور حقیقی اکاؤنٹ کی جانچ الگ مراحل ہیں۔
 
-## Backend: Cloudflare (dedicated resources)
+## مخصوص Cloudflare وسائل
 
-Firebase اب اس منصوبے کا backend نہیں ہے۔ Business Manager Pro کے لیے الگ Cloudflare وسائل بنائے گئے ہیں:
-- Worker: business-manager-pro-api
-- API base: https://business-manager-pro-api.votingpostermaker.workers.dev
-- D1 database: business-manager-pro-prod
-- D1 database ID: 85194cf9-1be3-41ae-9f9e-da3a6c61924b
-- D1 organization ID: bmp-main
-- Primary region: APAC
+- [API](https://business-manager-pro-api.votingpostermaker.workers.dev/health) اور Worker `business-manager-pro-api`
+- D1 ڈیٹابیس `business-manager-pro-prod`، ID `85194cf9-1be3-41ae-9f9e-da3a6c61924b`، بائنڈنگ `DB`، ادارہ `bmp-main`
+- [Worker](backend/cloudflare-worker/src/index.js) اور [مائیگریشن](backend/cloudflare-worker/migrations/)
 
-یہ وسائل صرف Business Manager Pro کے ہیں۔ موجودہ voting-poster-referrals Worker اور D1 database کو تبدیل نہ کریں۔
+پہلے درست اکاؤنٹ، مفت حدود، موجودہ تعیناتی اور بیک اپ دیکھیں۔ نارمل ابتدائی اسکیمہ 0001 پہلے ہی مخصوص ڈیٹابیس میں ہے۔ 0002 لگانے سے پہلے موجودہ کالم چیک کریں۔ 0002 صرف ایک بار لگائیں۔ اگر پرانی سرور اسکیمہ میں صارف یا کسٹمر موجود ہوں تو پہلے ان کا الگ جائزہ اور منتقلی کریں۔ پرانی جدول خالی یا حذف نہ کریں۔ تعیناتی کے بعد health پر ورژن 1.0.0 کی تصدیق کریں۔ اس سے لاگ اِن کی تصدیق نہیں ہوتی۔
 
-## موجودہ ابتدائی backend حالت
+کسی دوسرے Worker کو تبدیل نہ کریں۔ مفت درجے اور [Workers](https://developers.cloudflare.com/workers/platform/limits/)، [D1](https://developers.cloudflare.com/d1/platform/pricing/) اور [Email](https://developers.cloudflare.com/email-service/) کی دستیاب حد دیکھیں۔ بجٹ یا ای میل کی حد پوری ہو تو ادا شدہ پلان فعال نہ کریں۔ جب تک تمام جانچ مکمل نہ ہو حقیقی کاروباری ڈیٹا شامل نہ کریں۔
 
-- Dedicated D1 database اور ابتدائی tables provisioned ہیں۔
-- Worker API کا ابتدائی version deploy ہے۔
-- ابتدائی routes: health, pending sign-up, email/password login, session logout, initial admin bootstrap, employee approval/deactivation, customer CRUD, admin overview اور audit history۔
-- اصل device/app integration اور end-to-end acceptance tests ابھی باقی ہیں۔
-- Bootstrap secret ابھی configure نہیں کیا گیا اور کوئی Admin account seed نہیں کیا گیا۔ مالک کی تصدیق کے بغیر Admin email یا password فرض نہ کریں۔
-- Email verification/password reset، Google Sign-In، تمام business modules کی sync، secure Android session storage، rate limiting، conflict resolution اور production security review مکمل ہونے تک حقیقی کاروباری معلومات استعمال نہ کریں۔
+## مالک کی محفوظ ابتدائی ترتیب
 
-## Authentication اور Admin bootstrap
+1. صرف مخصوص Worker میں `ADMIN_EMAIL` کو مالک کے منظور شدہ ای میل پر محفوظ طور پر سیٹ کریں۔ `BOOTSTRAP_SECRET` الگ، منفرد، کم از کم 32 بے ترتیب بائٹس سے بنایا ہوا سرور راز ہو۔ اسے صرف Cloudflare کے محفوظ Secrets میں رکھیں۔ اس کی جگہ کسی ایپ یا Gmail کا پاس ورڈ استعمال نہ کریں۔
+2. مخصوص منظور شدہ ارسال کنندہ `SENDER` اور ای میل بائنڈنگ `EMAIL` ضروری ہیں۔ مفت پلان میں پہلے وصول کنندہ کو اپنے میل باکس سے Cloudflare کی تصدیق کرنا ہوگی۔ ایپ کی الگ تصدیق بھی ضروری ہے۔ حقیقی میل نہ پہنچنے تک اکاؤنٹ کو فعال نہ سمجھیں۔
+3. مالک جانچ شدہ ایپ میں ⋮ پھر Admin پھر First Admin setup کھولے۔ اپنا منظور شدہ ای میل اور نام درج کرکے Send verification code دبائے۔ دس منٹ کے اندر اسی ای میل پر آیا کوڈ اور پہلے سے منتخب عارضی ایپ پاس ورڈ دو مرتبہ صرف اسی محفوظ فارم میں درج کرے۔ Verify and set up دبائے۔ Gmail کا پاس ورڈ ہرگز استعمال نہ کریں۔
+4. Admin Login پر اسی عارضی پاس ورڈ سے لاگ اِن کریں۔ Change Password میں موجودہ اور نیا پاس ورڈ اور تصدیق درج کریں۔ نیا پاس ورڈ 15 سے 128 حروف، کم از کم سات مختلف حروف، اور موجودہ پاس ورڈ سے مختلف ہو۔ سابقہ سیشن ختم ہو جائیں گے۔ دوبارہ نئے پاس ورڈ سے لاگ اِن کریں۔ کامیاب ابتدائی ترتیب کے بعد صرف `BOOTSTRAP_SECRET` ہٹائیں۔ ای میل اور عام تصدیق کی ترتیب برقرار رکھیں۔
+5. بعد میں Menu، Account، Change password استعمال کریں۔ رسائی ختم کرنے کے لیے آن لائن Logout کریں۔ آف لائن لاگ آؤٹ مقامی سیشن ختم کرتا ہے، سرور پر منسوخی کی تصدیق نہیں کرتا۔ بھولنے کی صورت میں Forgot password سے تصدیقی کوڈ لیں۔
+6. ملازمین Sign Up کریں، اپنی ای میل کی تصدیق کریں اور منظوری کا انتظار کریں۔ پہلے سے دعوت یافتہ پتہ تصدیق کے بعد 48 گھنٹے کی دعوت کی مدت میں فعال ہو سکتا ہے۔ Admin Panel سے منظوری، معطلی، ہر ملازم کا کھاتہ اور آڈٹ دستیاب ہیں۔
 
-1. مالک سے Admin کے لیے درست email کی تصدیق لیں۔ App-specific password استعمال ہوگا؛ Google/Gmail password کبھی نہ مانگیں۔
-2. Admin email سے پہلے pending signup بنے گا، پھر ایک محفوظ one-time bootstrap secret کے ذریعے اسی pending account کو Admin بنایا جائے گا۔
-3. Bootstrap secret صرف Cloudflare Worker secret کے طور پر configure ہو؛ GitHub، app source یا Android BuildConfig میں ہرگز نہ لکھیں۔ Bootstrap کے بعد secret rotate/remove کریں۔
-4. Employee signup pending رہے گا۔ صرف Admin approval کے بعد login ممکن ہوگا۔
-5. Passwords PBKDF2-HMAC-SHA-256 کے per-user salt کے ساتھ hash ہوتے ہیں؛ plaintext password ذخیرہ نہیں ہوتا۔ Sessions opaque random tokens ہیں جن کا hash D1 میں رکھا جاتا ہے۔
+## حفاظت اور سنک
 
-## Android app
+ایپ PBKDF2-HMAC-SHA256 کے 600000 مراحل سے ایپ اور ای میل سے وابستہ ثبوت بناتی ہے۔ سرور الگ بے ترتیب سالٹ اور مزید 12000 مراحل استعمال کرتا ہے۔ ثبوت بھی حساس ہے۔ درخواست کے مندرجات، ٹوکن، کوڈ اور پاس ورڈ لاگ نہ کریں۔ سیشن کی مقامی معلومات Android Keystore سے محفوظ ہیں۔ سرور پر صرف ٹوکن کا ہیش رہتا ہے۔ رسائی دس منٹ، ریفریش سات دن اور مقامی آف لائن مہلت آخری محفوظ سیشن سے زیادہ سے زیادہ تیس منٹ ہے۔
 
-- SQLite offline-first رہے گا۔ Internet نہ ہونے پر مقامی entry جاری رہے گی۔
-- Android app ابھی Cloudflare Worker کے ساتھ مکمل طور پر integrate نہیں ہوئی؛ موجودہ Firebase-specific Android code کو مرحلہ وار replace کرنا ہوگا۔
-- Local data کو migration کے بغیر reset یا delete نہ کریں۔
-- Final APK صرف تب بنے گا جب تمام Kotlin integration، backend security، role isolation، offline sync، tests اور main branch verification مکمل ہوں۔ AAB نہ بنائیں۔
+SQLite v3 میں سابقہ ریکارڈ محفوظ رہتے ہیں۔ ہر کھاتے کی الگ فائل، ہر ریکارڈ کی UUID اور ہر بھیجی جانے والی تبدیلی کی مستقل شناخت ہے۔ لائسنس کی اسناد اور ایپ کا پاس ورڈ کاروباری ڈیٹا میں نہیں بھیجے جاتے۔ اپنی تبدیلیاں نیٹ ورک ملنے پر WorkManager بھیجتا ہے۔ کسی ملازم کے کھاتے میں ایڈمن کی تبدیلی کے بعد اسی کھاتے میں Sync now استعمال کریں۔ اگر دوسرے آلے سے تبدیلی ہو تو Cancel مقامی تبدیلیاں رکھتا ہے۔ سرور کی نقل قبول کرنے سے پہلے حفاظتی بیک اپ بنتا ہے۔ اسی انسٹالیشن اور اسی کھاتے میں Settings سے اسے بحال کریں۔ ایپ ان انسٹال کرنے سے یہ کلید ضائع ہو جاتی ہے۔ بیک اپ کی حد 32 MiB ہے۔
 
-## Cloudflare local development
+## جانچ
 
-Worker source: backend/cloudflare-worker/src/index.js
-Configuration: backend/cloudflare-worker/wrangler.toml
-D1 migrations: backend/cloudflare-worker/migrations/
-
-Production deployment یا secrets میں تبدیلی سے پہلے Cloudflare plan limits، permissions اور security review چیک کریں۔ کوئی paid upgrade یا billing enablement خودکار طور پر نہ کریں۔
+JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلتا ہے۔ CI میں Miniflare D1 اور Android 14 پر الگ PDF ٹیسٹ بھی ہیں۔ نقلی میل باکس اور مقامی D1 کو حقیقی لاگ اِن یا پروڈکشن تصدیق نہ سمجھیں۔ صرف مکمل عملی تصدیق اور محفوظ ریلیز سائننگ کے بعد ایک APK کی اجازت ہے۔

@@ -69,9 +69,9 @@ async function route(req,env){
     if(path==="/auth/code"){
       const purpose=b.purpose
       check(["signup","bootstrap","reset"].includes(purpose))
-      check(root&&env.EMAIL&&env.SENDER&&env.BOOTSTRAP_SECRET?.length>=32,503)
+      check(root&&env.EMAIL&&env.SENDER&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
       const code=random().slice(0,24)
-      const proof=await hash([env.BOOTSTRAP_SECRET,purpose,email,code].join(":"))
+      const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,code].join(":"))
       await q("INSERT OR REPLACE INTO challenges VALUES(?,?,?,?)",email,purpose,proof,now+600000).run()
       await mail(env,email,"Business Manager Pro • "+purpose,"Your one-time verification code expires in 10 minutes. Never share it.\n"+code)
       return {ok:true}
@@ -83,8 +83,8 @@ async function route(req,env){
       return issue(u)
     }
     const purpose=path==="/admin/bootstrap"?"bootstrap":path==="/auth/reset"?"reset":"signup"
-    check(root&&env.BOOTSTRAP_SECRET?.length>=32,503)
-    const proof=await hash([env.BOOTSTRAP_SECRET,purpose,email,text(b.code,24,24)].join(":"))
+    check(root&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
+    const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,text(b.code,24,24)].join(":"))
     const consumed=await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=? AND expires>?",email,purpose,proof,now).run()
     check(consumed.meta.changes===1,401)
     const salt=random(),digest=await derive(b.proof,salt)
@@ -159,6 +159,11 @@ async function route(req,env){
   check(admin||email===u.email,403)
   const owner=email===u.email?u:await account(email)
   check(owner?.verified_at,403)
+  if(path==="/export"){
+    check(admin&&["sheets","drive"].includes(b.format),403)
+    await audit(u.id,"export-"+b.format,"user",owner.id).run()
+    return {ok:true}
+  }
   const scope=[org,owner.id]
   const rev=(await one("SELECT revision FROM cursors WHERE org=? AND owner=?",...scope))?.revision||0
   if(path==="/sync/pull"||path==="/customers"){
@@ -166,7 +171,7 @@ async function route(req,env){
     return {revision:rev,rows}
   }
   check(path==="/sync/push",404)
-  const op=id(b.op),record=id(b.uuid),local=number(b.local,1),base=number(b.version),cursor=number(b.cursor)
+  const op=id(b.op),record=id(b.uuid),local=number(b.local,0),base=number(b.version),cursor=number(b.cursor)
   const fingerprint=await hash(JSON.stringify([record,local,base,cursor,b.data]))
   const seen=await one("SELECT revision,fingerprint FROM operations WHERE org=? AND owner=? AND op=?",...scope,op)
   if(seen){check(seen.fingerprint===fingerprint,409);return {revision:seen.revision}}
@@ -176,10 +181,14 @@ async function route(req,env){
   const deleted=b.data===null
   check(!deleted||prev)
   const row=deleted?JSON.parse(prev.payload):b.data
-  validate(row,local)
+  if(local===0){
+    check(!deleted && row?.kind==="Settings" && Object.keys(row).length===3)
+    text(row.currency,8)
+    number(row.days,0,3650)
+  }else validate(row,local)
   check(!prev||prev.kind===row.kind)
   const linked=await all("SELECT payload FROM records WHERE org=? AND owner=? AND deleted=0 AND local_id!=? AND (local_id IN(?,?,?,?) OR json_extract(payload,'$.party')=? OR json_extract(payload,'$.bill')=? OR json_extract(payload,'$.vendor')=? OR json_extract(payload,'$.stock')=? OR json_extract(payload,'$.bill')=? OR json_extract(payload,'$.stock')=?)",...scope,local,...["party","bill","vendor","stock"].map(k=>String(row[k]||0)),...Array(4).fill(String(local)),row.bill||"0",row.stock||"0")
-  validateLinks(row,deleted,linked.map(r=>JSON.parse(r.payload)))
+  if(local!==0)validateLinks(row,deleted,linked.map(r=>JSON.parse(r.payload)))
   const payload=JSON.stringify(row)
   const status=deleted?"delete":base?"update":"create"
   await atomic(q("INSERT INTO cursors(org,owner,revision) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=? AND status='ACTIVE' AND generation=?) ON CONFLICT(org,owner) DO UPDATE SET revision=excluded.revision WHERE revision=?",...scope,rev+1,u.id,u.generation,rev),guard(),

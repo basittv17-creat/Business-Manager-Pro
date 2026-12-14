@@ -114,6 +114,9 @@ internal class Cloud(context:Context) {
         }while(rows.length()==100)
         return result
     }
+    fun exportAudit(owner:String,sheet:Boolean) {
+        request("/export",JSONObject().put("owner",owner).put("format",if(sheet) "sheets" else "drive"))
+    }
     fun members()=pages("/admin/overview","employees")
     fun history()=pages("/admin/audit","events").map {
         listOf("created_at","actor","action","target_type","target_id").joinToString(" • ") { k->it.getString(k) }
@@ -127,6 +130,7 @@ internal class Cloud(context:Context) {
             store.acknowledge(op,request("/sync/push",op).getLong("revision"))
         }
         var revision=-1L
+        var preferences:JSONObject?=null
         val entries=JSONArray()
         val changes=JSONArray()
         do {
@@ -137,7 +141,8 @@ internal class Cloud(context:Context) {
             val rows=response.getJSONArray("rows")
             for(i in 0 until rows.length()){
                 val r=rows.getJSONObject(i)
-                if(r.getInt("deleted")==0)entries.put(JSONObject(r.getString("payload")))
+                if(r.getLong("local_id")==0L)preferences=JSONObject(r.getString("payload"))
+                else if(r.getInt("deleted")==0)entries.put(JSONObject(r.getString("payload")))
                 changes.put(JSONObject().put("recordId",r.getLong("local_id")).put("ownerUserId",owner)
                     .put("assignedEmployeeId",owner).put("createdByUserId",r.getString("creator"))
                     .put("updatedByUserId",r.getString("actor")).put("updatedAt",r.getLong("updated"))
@@ -145,6 +150,6 @@ internal class Cloud(context:Context) {
             }
         }while(rows.length()==50)
         if(revision<store.state().first && !acceptRemote)throw Conflict()
-        store.receive(JSONObject().put("entries",entries).put("changes",changes).toString(),revision)
+        store.receive(JSONObject().put("settings",preferences).put("entries",entries).put("changes",changes).toString(),revision)
     }
 }

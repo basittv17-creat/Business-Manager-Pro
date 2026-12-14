@@ -128,7 +128,20 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
     }
     fun configure(currency:String,days:Int) {
         require(currency.isNotBlank() && currency.length<=8 && days in 0..3650)
-        writableDatabase.execSQL("UPDATE settings SET currency=?,days=?",arrayOf<Any>(currency,days))
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE settings SET currency=?,days=?",arrayOf<Any>(currency,days))
+            val now=System.currentTimeMillis()
+            db.execSQL("""INSERT OR IGNORE INTO changes(recordId,ownerUserId,createdByUserId,updatedByUserId,
+                assignedEmployeeId,version,deleted,pending,updatedAt) VALUES(0,?,?,?,?,0,0,1,?)""",
+                arrayOf<Any>(owner,actor,actor,owner,now))
+            db.execSQL("UPDATE changes SET pending=1,updatedByUserId=?,updatedAt=? WHERE recordId=0",arrayOf<Any>(actor,now))
+            db.execSQL("INSERT OR IGNORE INTO object_ids VALUES(0,?)",arrayOf<Any>(java.util.UUID.randomUUID().toString()))
+            val data=JSONObject().put("kind","Settings").put("currency",currency).put("days",days)
+            db.execSQL("INSERT INTO outbox(op,local,data) VALUES(?,0,?)",arrayOf<Any>(java.util.UUID.randomUUID().toString(),data.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     fun book():Book {
         val list=mutableListOf<Entry>()
@@ -298,6 +311,12 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
             val previousIds=mutableMapOf<Long,String>()
             db.rawQuery("SELECT local,uuid FROM object_ids",null).use { c->while(c.moveToNext()) previousIds[c.getLong(0)]=c.getString(1) }
             db.delete("object_ids",null,null)
+            json.optJSONObject("settings")?.let {
+                val currency=it.getString("currency")
+                val days=it.getInt("days")
+                require(currency.isNotBlank()&&currency.length<=8&&days in 0..3650)
+                db.execSQL("UPDATE settings SET currency=?,days=?",arrayOf<Any>(currency,days))
+            }
             val incoming=json.getJSONArray("changes")
             for(i in 0 until incoming.length()) {
                 val row=incoming.getJSONObject(i)
