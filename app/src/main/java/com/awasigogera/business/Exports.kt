@@ -44,7 +44,10 @@ fun MainActivity.settings() {
         }
         btn("Recover data from before last restore") { restore { store.previous() } }
         btn("Export / Share records") { go { listing(null) } }
-        btn("Google Drive • بعد میں دستیاب ہوگا") { }.isEnabled=false
+        if(user?.admin==true) {
+            btn("Export selected ledger to Google Sheets") { authorizeExport(true) }
+            btn("Save business records to Google Drive") { authorizeExport(false) }
+        }
     }
 }
 

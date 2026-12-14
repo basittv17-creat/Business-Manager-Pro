@@ -69,9 +69,11 @@ open class MainActivity:Activity() {
     var currency="Rs."
     var days=7
     var busy=false
+    var sheetRequested=false
     var pending:((android.net.Uri)->Unit)?=null
     override fun onActivityResult(request:Int,result:Int,data:Intent?) {
         super.onActivityResult(request,result,data)
+        if(request==52) { if(result==RESULT_OK && data!=null) googleResult(data); return }
         val callback=pending
         pending=null
         if(result==RESULT_OK) data?.data?.let { callback?.invoke(it) }
