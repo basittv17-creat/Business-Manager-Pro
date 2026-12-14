@@ -2,6 +2,7 @@ package com.awasigogera.business
 
 import android.widget.EditText
 import android.view.View
+import android.view.autofill.AutofillManager
 import android.widget.PopupMenu
 
 fun MainActivity.overflow(anchor:View) {
@@ -54,6 +55,13 @@ private fun EditText.protect() {
     importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     setTextIsSelectable(false)
 }
+private fun EditText.allowPasswordManager(vararg hints:String) {
+    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_YES
+    setAutofillHints(*hints)
+}
+private fun MainActivity.commitPasswordManagerSave() {
+    getSystemService(AutofillManager::class.java)?.commit()
+}
 internal fun validNewPassword(chars:CharArray)=chars.size in 6..128 && chars.none { it.isISOControl() } && chars.any { !it.isWhitespace() }
 private fun MainActivity.auth(mode:String,address:String="") {
     val admin=mode=="admin"
@@ -76,15 +84,34 @@ private fun MainActivity.auth(mode:String,address:String="") {
             else->"Employee Login"
         },24)
         label("Use your Business Manager Pro password. Never enter a Gmail password.")
-        val email=field("Email *",address,33).apply { isEnabled=!change&&!bootstrap }
+        label("If Google Password Manager is enabled on this phone, it can offer to save and autofill this app login.")
+        val email=field("Email *",address,33).apply {
+            if(!bootstrap) allowPasswordManager(View.AUTOFILL_HINT_USERNAME,View.AUTOFILL_HINT_EMAIL_ADDRESS)
+            isEnabled=!bootstrap
+            if(change) {
+                keyListener=null
+                isFocusable=false
+                isFocusableInTouchMode=false
+                isCursorVisible=false
+            }
+        }
         val bootstrapCode=if(bootstrap)field("One-time setup code *","",129).apply { protect() } else null
         fun normalized()=email.text.toString().trim().lowercase()
         val name=if(signup)field("Display name *") else null
         if(mode=="signup")label("Your authorized Admin can view synchronized business records, including customer names, phone numbers and addresses. Your email is an app login identifier, not a verified Google account.")
-        val current=if(change)field("Current app password *","",129).apply { protect() } else null
+        val current=if(change)field("Current app password *","",129).apply {
+            protect()
+            allowPasswordManager(View.AUTOFILL_HINT_PASSWORD)
+        } else null
         if(bootstrap)label("Enter the one-time setup code provided for your Admin account. Use a temporary app password of 6–128 characters; change it immediately after setup.")
         else if(!login)label("Use 6–128 characters. A longer, unique password is recommended, especially for Admin.")
-        val pass=field(if(bootstrap) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply { protect() }
+        val pass=field(if(bootstrap) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply {
+            protect()
+            when {
+                login->allowPasswordManager(View.AUTOFILL_HINT_PASSWORD)
+                !bootstrap->allowPasswordManager(View.AUTOFILL_HINT_NEW_PASSWORD)
+            }
+        }
         val repeat=if(!login)field("Confirm app password *","",129).apply { protect() } else null
         btn(when {login->"Log In";bootstrap->"Create Admin";change->"Change password";else->"Create account"},true) {
             val e=normalized()
@@ -105,7 +132,6 @@ private fun MainActivity.auth(mode:String,address:String="") {
             }
             other?.fill(' ')
             if(error!=null) { input.fill(' ');prev?.fill(' ');toast(error);return@btn }
-            listOfNotNull(pass,repeat,current,bootstrapCode).forEach { it.text.clear() }
             work({
                 try {
                     when {
@@ -116,6 +142,9 @@ private fun MainActivity.auth(mode:String,address:String="") {
                     }
                 } finally {input.fill(' ');prev?.fill(' ')}
             }) { identity->
+                val saveCredentials=(identity!=null && !identity.change && !bootstrap) || (change && identity==null)
+                if(saveCredentials) commitPasswordManagerSave()
+                listOfNotNull(pass,repeat,current,bootstrapCode).forEach { it.text.clear() }
                 when {
                     identity!=null && identity.change->forceChange(identity)
                     identity!=null->enter(identity,e)

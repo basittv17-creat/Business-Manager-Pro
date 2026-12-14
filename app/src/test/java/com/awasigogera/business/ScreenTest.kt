@@ -151,6 +151,36 @@ class ScreenTest {
             assertEquals(0L,a.book.due(a.book.of(Kind.Sale).single()))
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun passwordManagerAutofillHintsCoverLoginSignupAndPasswordChange() {
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            click("Log In")
+            var email=views().filterIsInstance<EditText>().first { it.contentDescription=="Email *" }
+            var password=views().filterIsInstance<EditText>().first { it.contentDescription=="App password *" }
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_YES,email.importantForAutofill)
+            assertTrue(email.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_USERNAME))
+            assertTrue(email.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_EMAIL_ADDRESS))
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_YES,password.importantForAutofill)
+            assertTrue(password.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_PASSWORD))
+
+            a.root { a.loginPage() }
+            click("Sign Up")
+            password=views().filterIsInstance<EditText>().first { it.contentDescription=="New app password *" }
+            assertTrue(password.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_NEW_PASSWORD))
+            val repeat=views().filterIsInstance<EditText>().first { it.contentDescription=="Confirm app password *" }
+            assertNotEquals(View.IMPORTANT_FOR_AUTOFILL_YES,repeat.importantForAutofill)
+
+            a.forceChange(Identity("owner@example.test",true,Long.MAX_VALUE,true))
+            email=views().filterIsInstance<EditText>().first { it.contentDescription=="Email *" }
+            val current=views().filterIsInstance<EditText>().first { it.contentDescription=="Current app password *" }
+            password=views().filterIsInstance<EditText>().first { it.contentDescription=="New app password *" }
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_YES,email.importantForAutofill)
+            assertTrue(current.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_PASSWORD))
+            assertTrue(password.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_NEW_PASSWORD))
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun newPasswordLengthPolicy() {
         assertFalse(validNewPassword("abc12".toCharArray()))
         assertTrue(validNewPassword("abc123".toCharArray()))
