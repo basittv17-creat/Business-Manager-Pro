@@ -639,3 +639,113 @@ Admin panel میں:
 - Admin کی پہلی لاگ اِن کی پابندی ایپ دوبارہ کھولنے پر برقرار رہتی ہے۔ عارضی پاس ورڈ کی تبدیلی تک متعلقہ سرور سیشن سے کاروباری ریکارڈ اور Admin Panel بند رہتے ہیں۔ فراہم کنندہ جس تصدیقی کوڈ کو پہنچانے میں ناکام ہو، اسے دوبارہ استعمال نہیں کیا جا سکتا۔
 - عارضی نیٹ ورک، سروس اور کوٹے کی رکاوٹ پر WorkManager زیرِ التوا تبدیلیوں کو SQLite میں رکھ کر مقررہ وقفے سے دوبارہ کوشش کرتا ہے۔ مالک کے حقیقی میل باکس، پروڈکشن لاگ اِن اور نجی سائننگ کی تصدیق آخری APK کی شرط ہے۔
 - مالک کے پاس ارسال کنندہ ڈومین دستیاب نہیں۔ مالک نے تصدیقی کوڈ اور دعوت نامے بھیجنے کے لیے اپنے منظور شدہ Gmail اکاؤنٹ پر صرف `gmail.send` کی اجازت منظور کی ہے۔ Worker میں Gmail API کا راستہ موجود ہے۔ اسے فعال کرنے کے لیے متعلقہ Gmail اکاؤنٹ کی Google OAuth رضامندی اور مخصوص Worker میں نجی ترتیب درکار ہے۔
+
+
+## 27.12 Owner-approved revised product, account, storage and testing requirements — 2026-12-14
+
+**یہ سیکشن مالک کی تازہ ترین ہدایات ہے اور جہاں اس کا سابقہ Sections 2، 15، 16، 26 اور 27 سے اختلاف ہو وہاں یہی نئی ہدایات مقدم ہوں گی۔** پرانی ہدایات کو حذف نہ کریں؛ ان کی تاریخی موجودگی برقرار رہے، مگر implementation میں اس سیکشن کے مطابق کام ہو۔
+
+### 27.12.1 پہلے مرحلے کا مقصد اور ادائیگی کی پابندی
+- اس مرحلے کا مقصد ایک مکمل قابلِ استعمال Android ایپ بنانا ہے جسے مالک اپنے موبائل پر انسٹال کرکے حقیقی عملی ٹیسٹ کر سکے۔
+- تمام مطلوبہ Kotlin coding، backend integration، database migrations، security، tests اور documentation مکمل کرکے GitHub کی `main` branch میں push کریں۔ اس کے بعد ہی ایک **testing APK** تیار کریں۔
+- فی الحال Google Play Console، Play Store release، AAB، Play App Signing، production/release keystore یا مستقل release signing استعمال نہیں کرنی۔
+- Testing APK کے لیے Android/Gradle کی عام **debug signing** یا GitHub Actions کی standard debug build استعمال کریں۔ Debug keystore یا اس کا password repository میں شامل نہ کریں۔ Play signing configuration یا production signing secrets نہ بنائیں۔
+- صرف ایک APK بنائیں: `app/build/outputs/apk/debug/app-debug.apk` (یا workflow artifact میں اسی ایک APK کی واضح copy)۔ ایک سے زیادہ ABI/flavor/test APKs یا AAB نہ بنائیں۔
+- APK build صرف اس وقت trigger ہو جب تمام required code changes `main` پر push ہو چکی ہوں اور automated checks کامیاب ہوں۔ اگر checks ناکام ہوں تو APK کو successful/ready ظاہر نہ کریں۔
+- GitHub Actions workflow استعمال ہو سکتا ہے، بشرطیکہ وہ free-tier دستیاب منٹ/limits کے اندر رہے، کوئی paid runner یا paid service فعال نہ کرے، اور صرف ایک debug APK artifact upload کرے۔ Artifact download link اور expiry واضح بتائیں۔
+- مالک APK کو اپنے Android فون پر install کرکے manual testing کرے گا۔ اس لیے پہلے مرحلے میں debug APK کو عام Android installation کے قابل رکھیں؛ Play Store installation یا Play certificate کی ضرورت نہیں۔
+- Manual phone testing کے لیے واضح test checklist دیں اور مالک کی رپورٹ کے مطابق bugs درست کرکے دوبارہ `main` پر push کریں۔ ہر bug-fix کے بعد دوبارہ ایک واحد testing APK بن سکتی ہے۔ اسے ایک وقت میں ایک ہی موجودہ test artifact رکھیں۔
+- بعد میں، مالک کی واضح منظوری کے بعد ہی release signing، Play App Signing یا Play Store distribution کی طرف جائیں۔
+
+### 27.12.2 کوئی paid service یا غیر منظور شدہ خرچ نہیں
+- پورا موجودہ implementation مفت دستیاب tools، مفت plan quotas اور Android کی built-in سہولتوں پر مبنی ہو۔
+- کوئی paid email/SMS OTP provider، paid password-reset provider، paid database، paid hosting، paid CI runner، paid Google API quota، subscription یا billing فعال نہ کریں۔
+- Cloudflare کے dedicated Worker اور D1 کے موجودہ مفت/موجودہ plan limits کے اندر کام کریں۔ Google APIs کے free quotas کی پابندی کریں۔
+- Quota یا free-tier limit پوری ہو تو background sync روک کر pending changes مقامی SQLite میں محفوظ رکھیں؛ صارف کو صاف پیغام دیں۔ خودکار paid upgrade، billing enable یا کوئی charge ہرگز نہ کریں۔
+- کسی لازمی step کے لیے payment یا billing درکار ہو تو اس step پر رکیں؛ مفت متبادل تلاش کریں اور مالک کی پیشگی اجازت کے بغیر کوئی خرچ نہ کریں۔
+- موجودہ dedicated Cloudflare resources ہی استعمال ہوں؛ دوسرے Cloudflare projects یا resources کو تبدیل نہ کریں۔
+
+### 27.12.3 پہلی اسکرین اور صارف کا اکاؤنٹ
+- پہلی بار ایپ کھلنے پر، جب کوئی valid session نہ ہو، ایک صاف welcome/auth screen دکھائیں جس پر واضح **Log In** اور **Sign Up** بٹن ہوں۔
+- اسی screen کے اوپر دائیں جانب تین ڈاٹس کا overflow menu لازماً ہو۔
+- تین ڈاٹس میں کم از کم:
+  1. Privacy Policy
+  2. App Language
+  3. Admin
+  4. About (اختیاری مگر پہلے سے موجود ہو تو برقرار رکھیں)
+- عام صارف کے لیے Sign Up میں Gmail address/email identifier اور **Business Manager Pro کا اپنا نیا app password** درج ہو۔ Log In میں وہی email اور app-specific password استعمال ہو۔
+- **Gmail/Google account کا اصل password کبھی نہ مانگیں، نہ وصول کریں، نہ محفوظ کریں، نہ API کو بھیجیں۔** UI پر واضح لکھیں: “یہ آپ کا Business Manager Pro app password ہے، Gmail password نہیں۔”
+- ایک Gmail address کو account identifier کے طور پر استعمال کرنا، Gmail password مانگنے کی اجازت نہیں دیتا۔
+- Google account کی ملکیت ثابت کرنے اور Drive/Sheets اجازت لینے کے لیے Google Sign-In / OAuth consent استعمال کریں۔ OAuth Google کی اپنی محفوظ consent screen کے ذریعے ہو؛ app کبھی Google password field نہ دکھائے۔
+- Google OAuth صرف اسی وقت فعال سمجھا جائے جب درست Android OAuth client configuration، package name، signing certificate fingerprints (debug کے لیے debug certificate)، ID-token verification اور required API scopes مکمل طور پر test ہوں۔ Placeholder client IDs یا غیر تصدیق شدہ email پر اعتماد نہ کریں۔
+- Sign Up پر account بننے کے بعد user کو اپنے workspace میں لے جائیں؛ Admin approval اگر business access کے لیے لازم ہو تو pending state واضح دکھائیں۔ عام صارف کو Admin role کبھی نہ ملے۔
+- Session کو Android Keystore-backed محفوظ storage میں رکھیں؛ app restart پر valid session بحال ہو۔ Logout پر session revoke/clear ہو، مگر مقامی business data خاموشی سے delete نہ ہو۔
+- اگر Google account link نہیں ہوا تو واضح طور پر بتائیں کہ local/offline استعمال دستیاب ہے مگر اس account کے Drive/Sheets cloud backup/sync کے لیے Google account connect کرنا ضروری ہے۔
+
+### 27.12.4 Password، recovery اور email delivery
+- App password الگ credential ہے؛ اسے secure KDF کے ذریعے salted hash کی صورت میں محفوظ کریں۔
+- فی الحال paid یا الگ email-delivery password-reset service مت بنائیں۔ Email OTP، SMS OTP، paid mail provider یا paid recovery workflow استعمال نہ کریں۔
+- Forgot Password کا ایسا بٹن نہ دکھائیں جو حقیقت میں کام نہ کرتا ہو۔ اگر recovery screen رکھی جائے تو صرف Google Sign-In کے ذریعے اسی verified Google identity کی دوبارہ تصدیق کے بعد app password reset کی اجازت ہو؛ Gmail password ہرگز نہ مانگیں۔
+- اگر Google identity دوبارہ verify نہ ہو سکے تو صاف بتائیں کہ account recovery اس وقت دستیاب نہیں؛ کوئی جعلی reset success نہ دکھائیں۔
+- Signed-in user اپنا app password Settings/Account میں current app password اور نئے app password کے ذریعے تبدیل کر سکے۔
+- Admin کے لیے بھی الگ app-specific password اور محفوظ recovery/owner-controlled bootstrap استعمال ہو؛ Gmail password یا plaintext password کسی جگہ نہ آئے۔
+- Section 27.10 کا owner-selected temporary Admin password صرف اسی صورت استعمال کیا جا سکتا ہے جب اسے محفوظ private setup screen/runtime input سے داخل کیا جائے۔ اسے repository، source، Worker config، D1، logs یا CI میں نہ لکھیں۔ محفوظ input دستیاب نہ ہو تو owner خود protected Admin setup screen میں password مقرر کرے۔
+
+### 27.12.5 ہر صارف کا اپنا Google Drive اور Google Sheets
+- مالک کی تازہ ہدایت کے مطابق ہر صارف کا business data اس کے اپنے Google account کے تحت بننے والی Google Drive/Google Sheets files میں sync/backup ہو؛ تمام صارفین کا business data ایک مشترکہ owner Drive یا ایک مشترکہ spreadsheet میں نہ ملائیں۔
+- ہر user Google OAuth کے ذریعے اپنے Google account کو الگ authorize کرے۔ Google account کا اصل password ایپ میں کبھی داخل نہ ہو۔
+- کم سے کم OAuth scopes استعمال کریں؛ ترجیحاً صرف ایپ کی بنائی ہوئی فائلوں تک رسائی کے لیے `drive.file` اور متعلقہ Google Sheets scope۔ پورے Google Drive، Gmail inbox، contacts یا غیر متعلقہ فائلوں تک غیر ضروری رسائی نہ لیں۔
+- ہر user کے Drive میں ایپ کا مخصوص folder اور اس user کی spreadsheet بنائیں۔ Spreadsheet میں متعلقہ business records کو واضح sheets/tabs میں منظم کریں، مثلاً Customers، Vendors، Stock، Sales، Expenses، Purchases، Transactions اور Settings، جہاں schema کے مطابق ضرورت ہو۔
+- Drive/Sheets files کی ownership اسی Google account کے پاس رہے جس نے OAuth consent دیا ہے۔ کسی دوسرے user کی Drive یا spreadsheet میں write/read نہ ہو۔
+- ہر user کی cloud file IDs کو اس کے authenticated account کے ساتھ محفوظ طور پر map کریں؛ file IDs کو صرف client-side values سمجھ کر authorization نہ کریں۔ API ہر operation میں user ownership verify کرے۔
+- پہلی بار Google connect ہونے پر user کو واضح consent/permission اور data-sync explanation دکھائیں۔ Disconnect/revoke کا اختیار دیں؛ disconnect پر local data محفوظ رہے۔
+- Google Sheets/Drive کو cloud backup/sync target سمجھیں؛ Android SQLite فوری local source رہے۔ Internet نہ ہو تو تمام supported business data entry، edit اور reports local طور پر کام کریں؛ pending changes محفوظ outbox میں رہیں اور internet واپس آنے پر اسی user کے Drive/Sheets میں sync ہوں۔
+- Sync idempotent ہو، duplicate rows/transactions نہ بنیں، version/revision اور conflict detection ہو۔ مالی records پر blind last-write-wins نہ ہو۔ Conflict میں دونوں versions محفوظ رکھ کر user/admin کو واضح resolution دیں۔
+- پہلی بار یا نئی device پر login کے بعد اسی user کے Drive/Sheets سے data restore/import کا محفوظ طریقہ ہو؛ local اور remote datasets کو merge کرنے سے پہلے ownership اور conflict checks ہوں۔
+- Google API quota، access revoked، account removed یا network failure پر local SQLite data ضائع نہ ہو۔ Sync pending دکھائیں اور retry کریں۔
+- Cloudflare Worker/D1 کو authentication، user/role status، invitations، sync coordination metadata اور audit events کے لیے استعمال کیا جا سکتا ہے؛ ہر user کے business records کی اصل cloud copy اس کے اپنے Drive/Sheets میں ہو۔ اگر Cloudflare پر کوئی business payload عارضی طور پر sync کے لیے رکھنا ناگزیر ہو تو صرف کم سے کم ضروری data، واضح retention اور per-user isolation کے ساتھ؛ اسے مشترکہ غیر محدود store نہ بنائیں۔
+- Google Drive/Sheets integration کے بغیر بھی local/offline modules مکمل اور usable رہیں۔ OAuth setup مکمل نہ ہو تو fake “Synced” status نہ دکھائیں۔
+
+### 27.12.6 Admin menu، Admin Login اور activity panel
+- Welcome/Login/Sign Up screen کے تین ڈاٹس میں **Admin** ایک الگ menu item ہو۔
+- Admin پر tap کرنے سے پہلے ایک چھوٹا submenu/action کھلے جس میں **Login** واضح طور پر دکھائی دے۔ Login پر tap کرنے کے بعد الگ Admin Login screen کھلے۔
+- Admin Login عام employee login سے الگ UI/flow ہو؛ approved Admin email اور app-specific Admin password یا verified Google identity استعمال ہو۔
+- Admin identity صرف owner-approved bootstrap سے بنے۔ موجودہ owner-confirmed Admin email `basittv01@gmail.com` ہے، مگر Google OAuth کے ذریعے mailbox ownership verify کیے بغیر Admin role نہ دیں۔
+- Admin Panel میں کم از کم:
+  - آج کی app activity اور recent activity timeline
+  - Sign up/login/logout events
+  - نئے، pending، approved، active اور disabled users
+  - ہر employee کے sync status، last sync time اور pending changes count
+  - employee-wise customer/record counts اور available operational summaries
+  - invitations، approval، activation/deactivation
+  - audit history: actor، action، target type/ID اور timestamp
+  - authorized user/workspace details
+- Admin کو activity دکھانے کے لیے audit events Cloudflare D1 میں کم سے کم metadata کے ساتھ محفوظ کیے جا سکتے ہیں؛ password، OAuth token، refresh token یا حساس credentials کبھی log نہ ہوں۔
+- چونکہ business records ہر employee کے اپنے Google Drive میں ہیں، Admin کو ان کی Drive/Sheets کا content خودبخود نظر نہیں آئے گا۔ Admin صرف activity، account status، sync metadata اور وہ کاروباری records دیکھ سکتا ہے جنہیں user نے واضح طور پر Admin کے ساتھ share کیا ہو یا جن کے لیے الگ owner-approved access policy ہو۔ کسی user کے Google Drive میں خفیہ/غیر مجاز رسائی نہ بنائیں۔
+- اگر مالک چاہے کہ Admin مکمل business records بھی دیکھ سکے تو اس کے لیے explicit consent اور Google Drive file-sharing design درکار ہوگا؛ اسے خاموشی سے نافذ نہ کریں۔
+- Admin authorization صرف UI hide کرنے سے نہیں؛ Worker/API اور ہر data query پر server-side role checks لازمی ہیں۔
+- Admin کی اپنی activity بھی audit log میں شامل ہو۔
+
+### 27.12.7 Privacy، data separation اور account deletion
+- Privacy Policy میں واضح لکھیں کہ user email identifier، app password hash، Google OAuth permissions، Drive/Sheets files، local business data، sync metadata اور Admin audit events کس مقصد کے لیے استعمال ہوتے ہیں۔
+- کسی user کا Gmail inbox، personal Drive files، contacts، photos یا location scan نہ کریں۔
+- ہر user کے local SQLite data، Google Drive folder اور spreadsheet کی ownership/isolation الگ ہو۔
+- Account logout، disconnect، deactivation اور data deletion الگ الگ actions ہوں؛ کوئی action خاموشی سے دوسرے data کو delete نہ کرے۔
+- User account delete کرنے سے پہلے واضح confirmation اور Drive files کے بارے میں انتخاب دیں؛ user کی واضح منظوری کے بغیر اس کے Drive data کو delete نہ کریں۔
+- Admin audit log میں صرف ضرورت کے مطابق metadata رکھیں؛ sensitive data، passwords یا OAuth tokens کبھی شامل نہ ہوں۔
+
+### 27.12.8 Implementation، test اور GitHub workflow
+1. موجودہ `MASTER_COMMAND.md` مکمل پڑھیں اور اس سیکشن کو تمام متعلقہ سابقہ requirements کے ساتھ reconcile کریں۔
+2. موجودہ Android source، Worker، D1 migrations اور Google OAuth/Drive/Sheets code کا audit کریں؛ repository کی موجودہ حقیقت کے مطابق کام کریں، فرضی completion نہ لکھیں۔
+3. پرانے متضاد flows (مثلاً paid/email OTP password reset، Gmail password entry، shared business-data storage یا Play release signing) کو اس نئے requirement کے مطابق درست کریں۔ غیر متعلقہ features حذف نہ کریں۔
+4. Login/Sign Up، Google OAuth linking، user-owned Drive/Sheets, local SQLite, offline queue, sync, Admin menu/login/panel اور audit trail مکمل کریں۔
+5. Unit، integration، API، authorization، account-isolation، offline/online، duplicate prevention، conflict، Google API quota/revocation اور database migration tests چلائیں۔
+6. Google OAuth کی حقیقی credentials/configuration نہ ہوں تو code کو درست طریقے سے configuration-ready رکھیں، مگر Google Drive/Sheets integration کو tested/complete قرار نہ دیں۔ Required owner setup واضح بتائیں؛ کسی placeholder سے fake success نہ دکھائیں۔
+7. GitHub Actions میں صرف مفت standard runner پر test اور debug APK build workflow بنائیں/درست کریں۔ Workflow صرف `main` پر تمام required coding push اور checks پاس ہونے کے بعد ایک debug APK artifact بنائے۔ کوئی AAB task، release signing، paid runner یا secret upload نہیں۔
+8. تمام مکمل اور tested source changes، migrations، workflow اور documentation کو `main` branch میں commit/push کریں۔ Temporary branch میں کام ہو تو مکمل تبدیلی merge کرکے verify کریں کہ `main` میں موجود ہے۔
+9. آخری APK کا package ID `com.awasigogera.business`، version، file size، SHA-256 اور successful install/launch check درج کریں۔ APK واقعی بنے بغیر download link یا success claim نہ کریں۔
+10. مالک کے فون پر manual test کے لیے مختصر test checklist دیں: install، sign up، login، app restart، offline customer/sale entry، online reconnect/sync، Drive/Sheets file ownership، Admin menu/login/activity، logout، data isolation اور backup/restore۔
+11. مالک کے فون سے موصول ہونے والے test results کے مطابق fixes کریں، tests دوبارہ چلائیں اور ہر fix کو `main` پر push کریں۔
+12. آخر میں واضح بتائیں کہ کون سے features حقیقی طور پر مکمل/tested ہیں، کون سے owner OAuth setup یا دستی mobile testing کے منتظر ہیں، اور APK debug-signed ہے نہ کہ Play Store release-signed۔
+
+**Final acceptance:** ایپ کی پہلی screen پر Login/Sign Up اور تین ڈاٹس ہوں؛ Admin submenu سے الگ Login اور Admin Panel کھلے؛ ہر user کا local data offline کام کرے اور اسی user کے Google Drive/Sheets میں اس کی OAuth اجازت کے بعد sync ہو؛ Admin activity دیکھ سکے مگر دوسرے user کی private Drive کو بلا اجازت نہ کھول سکے؛ تمام تبدیلیاں `main` پر ہوں؛ اور اس کے بعد صرف ایک installable debug/testing APK تیار ہو۔ Play signing بعد کے مرحلے کے لیے مؤخر رہے۔
