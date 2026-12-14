@@ -847,3 +847,11 @@ Admin panel میں:
 - Dedicated Worker `ADMIN_EMAIL` reserved binding configured. `BOOTSTRAP_SECRET` must be set by owner in Cloudflare Dashboard as a Secret with the exact one-time 64-character code issued in the current private setup instructions. Never store the code or app password in GitHub or D1.
 - Owner opens the new app build, selects Admin > First-time Admin Setup, enters reserved email, the one-time code and the temporary app-specific password. Worker creates the only Admin row in dedicated D1; first login immediately requires password rotation.
 - Latest source commit cc4290949b89c1b4cd17b8c78735f87ed3699fa3 passed Android unit tests, debug lint, release Kotlin compile/lint, device checks and backend SQLite/Miniflare D1 tests. The APK job did not run because the push commit message lacked the required `[testing-apk]` marker. This documentation commit requests the single debug testing APK; do not claim delivery until the artifact is available.
+
+
+### 27.15.6 Admin entry privacy and employee login clarity — 2026-12-15
+- Admin access stays inside the top-right three-dot overflow. Do not show Admin Panel or Employee Access Setup as direct buttons in the normal employee/business Menu.
+- Logged-out users may open the overflow's Admin submenu and see only the separate Admin Login. The one-time First-time Admin Setup option must not remain visible after the single reserved Admin account has been provisioned.
+- Signed-in employees must not see an Admin menu item. Only a signed-in Admin may open the overflow's Admin submenu, which contains Admin Panel and Employee Access Setup. Server-side role checks remain mandatory; hiding controls is not authorization.
+- Employee accounts use the main Sign Up / Log In flow and their Business Manager Pro app password, never the Admin Login flow or Gmail password. Preserve existing employee accounts and D1 records while diagnosing login failures.
+- Do not claim employee login is fixed from account counts alone. Verify the actual login attempt and report its sanitized error; never request or expose passwords.

@@ -6,7 +6,9 @@ import android.widget.PopupMenu
 
 fun MainActivity.overflow(anchor:View) {
     val menu=PopupMenu(this,anchor)
-    listOf("Privacy Policy","App Language","About","Admin").forEach { menu.menu.add(it) }
+    listOf("Privacy Policy","App Language","About").forEach { menu.menu.add(it) }
+    // Keep owner access inside the top overflow; never expose it in the employee workspace.
+    if(user==null || user?.admin==true) menu.menu.add("Admin")
     menu.setOnMenuItemClickListener {
         when(it.title.toString()){
             "App Language"->language()
@@ -14,12 +16,15 @@ fun MainActivity.overflow(anchor:View) {
             "About"->go { about() }
             "Admin"->when {
                 user==null->go {
-                    body.label("Admin",24)
-                    body.btn("First-time Admin Setup",true) { go { auth("bootstrap","basittv01@gmail.com") } }
-                    body.btn("Login") { go { auth("admin","basittv01@gmail.com") } }
+                    body.label("Admin access",24)
+                    body.btn("Admin Login",true) { go { auth("admin","basittv01@gmail.com") } }
                 }
-                user?.admin==true && cloud.online->adminPanel()
-                else->toast("Sign out before switching accounts")
+                user?.admin==true && cloud.online->go {
+                    body.label("Admin access",24)
+                    body.btn("Admin Panel",true) { adminPanel() }
+                    body.btn("Employee access setup") { employeeAccessSetup() }
+                }
+                user?.admin==true->toast("Connect to the internet to open Admin tools")
             }
         }
         true
@@ -162,8 +167,6 @@ fun MainActivity.accountMenu() {
                 body.btn("Logout") { confirm("Sign out and lock this device?") { signOut() } }
             }
         }
-        if(u.admin) btn("Admin Panel",true) { adminPanel() }
-        if(u.admin) btn("Employee access setup") { employeeAccessSetup() }
         btn("Language") { language() }
         btn("Privacy Policy") { go { privacy() } }
         btn("About App") { go { about() } }
