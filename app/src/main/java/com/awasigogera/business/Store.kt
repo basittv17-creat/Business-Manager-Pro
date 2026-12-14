@@ -9,8 +9,9 @@ import java.security.KeyStore
 import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
-private object Vault {
+internal class Vault(private val testKey:SecretKey?=null) {
     private val key by lazy {
+        testKey?.let { return@lazy it }
         val vault=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         vault.getKey("business",null) as? SecretKey ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
             init(KeyGenParameterSpec.Builder("business",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -29,7 +30,7 @@ private object Vault {
     fun open(raw:String)=if(raw=="") "" else String(crypt(Base64.decode(raw,0),false,"field"),Charsets.UTF_8)
 }
 
-class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
+internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
     override fun onConfigure(db:SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
     override fun onCreate(db:SQLiteDatabase) {
         db.execSQL("""CREATE TABLE entries(
@@ -65,7 +66,7 @@ class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
         }
         return Book(list)
     }
-    fun reveal(e:Entry)=e.copy(login=Vault.open(e.login),secret=Vault.open(e.secret))
+    fun reveal(e:Entry)=e.copy(login=vault.open(e.login),secret=vault.open(e.secret))
     fun write(e:Entry,delete:Boolean=false):Long {
         val db=writableDatabase
         db.beginTransaction()
@@ -91,8 +92,8 @@ class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
                     put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
                     put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
                     put("start",e.start); put("expiry",e.expiry); put("method",e.method)
-                    put("ref",e.ref); put("notes",e.notes); put("login",Vault.seal(e.login))
-                    put("secret",Vault.seal(e.secret)); put("updated",System.currentTimeMillis()/1000)
+                    put("ref",e.ref); put("notes",e.notes); put("login",vault.seal(e.login))
+                    put("secret",vault.seal(e.secret)); put("updated",System.currentTimeMillis()/1000)
                 }
                 if(prev==null) db.insertOrThrow("entries",null,v)
                 else { check(db.update("entries",v,"id=?",args)==1); e.id }
@@ -116,7 +117,7 @@ class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
             it.writeLong(System.currentTimeMillis())
             file.inputStream().use { input->input.copyTo(it) }
         }
-        out.use { it.write(Vault.crypt(bytes.toByteArray(),true,"backup")) }
+        out.use { it.write(vault.crypt(bytes.toByteArray(),true,"backup")) }
     }
     fun previous()=safety.inputStream()
     fun restore(input:InputStream) {
@@ -129,7 +130,7 @@ class Store(private val ctx:Context):SQLiteOpenHelper(ctx,"ledger.db",null,1) {
                 require(out.size()+n<=32*1024*1024) { "Backup exceeds 32 MB" }
                 out.write(buf,0,n)
             }
-            Vault.crypt(out.toByteArray(),false,"backup")
+            vault.crypt(out.toByteArray(),false,"backup")
         }
         val stage=File(file.parentFile,"stage.db")
         try {

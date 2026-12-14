@@ -24,7 +24,7 @@ private object Gold {
 }
 typealias Box=LinearLayout
 class MainActivity:Activity() {
-    lateinit var store:Store
+    internal lateinit var store:Store
     lateinit var book:Book
     lateinit var body:Box
     private lateinit var scroll:ScrollView

@@ -91,7 +91,8 @@ private fun csv(value:String):String {
     return "\""+prefix+value.replace("\"","\"\"")+"\""
 }
 private fun pdf(lines:List<String>,out:OutputStream) {
-    PdfDocument().use { doc ->
+    val doc=PdfDocument()
+    try {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=12f }
         var page:PdfDocument.Page?=null
         var y=900f
@@ -116,7 +117,7 @@ private fun pdf(lines:List<String>,out:OutputStream) {
         }
         page?.let { doc.finishPage(it) }
         doc.writeTo(out)
-    }
+    } finally { doc.close() }
 }
 private class ReportPrint(val lines:List<String>):PrintDocumentAdapter() {
     override fun onLayout(old:PrintAttributes?,new:PrintAttributes?,signal:CancellationSignal,callback:LayoutResultCallback,extras:Bundle?) {

@@ -1,0 +1,74 @@
+package com.awasigogera.business
+
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.*
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.SQLiteMode
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import javax.crypto.KeyGenerator
+import com.awasigogera.business.Kind.*
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],manifest=Config.NONE)
+@SQLiteMode(SQLiteMode.Mode.NATIVE)
+class StoreTest {
+    private val context get()=RuntimeEnvironment.getApplication()
+    private val vault=Vault(KeyGenerator.getInstance("AES").generateKey())
+    private lateinit var store:Store
+    @Before fun setup() {
+        context.deleteDatabase("ledger.db")
+        store=Store(context,vault)
+    }
+    @After fun close()=store.close()
+
+    @Test fun linkedBalancesRollbackAndReopen() {
+        val customer=store.write(Entry(Customer,name="C"))
+        val vendor=store.write(Entry(Vendor,name="V"))
+        val item=store.write(Entry(Stock,name="A",party=vendor,cost=150,paid=50))
+        val sale=Entry(Sale,name="A",party=customer,stock=item,cost=150,price=300,paid=100)
+        val id=store.write(sale)
+        assertThrows(IllegalArgumentException::class.java) { store.write(sale) }
+        assertThrows(Exception::class.java) { store.write(store.book()[customer]!!,true) }
+        val receipt=store.write(Entry(Receipt,bill=id,price=100))
+        store.write(Entry(Payment,bill=item,price=40))
+        assertThrows(IllegalArgumentException::class.java) { store.write(Entry(Receipt,bill=id,price=101)) }
+        store.close()
+        val b=store.book()
+        assertEquals(1,b.of(Sale).size)
+        assertEquals(0,b.left(b[item]!!))
+        assertEquals(100L,b.due(b[id]!!))
+        assertEquals(60L,b.due(b[item]!!))
+        store.write(b[receipt]!!.copy(price=50))
+        assertEquals(150L,store.book().due(b[id]!!))
+        store.write(b[receipt]!!,true)
+        store.write(b[id]!!,true)
+        assertEquals(1,store.book().left(b[item]!!))
+    }
+    @Test fun authenticatedRestore() {
+        val id=store.write(Entry(Stock,name="A",login="sensitive-id",secret="sensitive-value"))
+        store.configure("PKR",10)
+        assertNotEquals("sensitive-id",store.book()[id]!!.login)
+        val bytes=ByteArrayOutputStream().also { store.backup(it) }.toByteArray()
+        assertFalse(String(bytes).contains("sensitive-value"))
+        store.write(Entry(Expense,name="Rent",price=50))
+        val corrupt=bytes.clone()
+        corrupt[20]=(corrupt[20].toInt() xor 1).toByte()
+        assertThrows(Exception::class.java) { store.restore(corrupt.inputStream()) }
+        assertEquals(2,store.book().rows.size)
+        store.restore(bytes.inputStream())
+        assertEquals(1,store.book().rows.size)
+        assertEquals("sensitive-value",store.reveal(store.book()[id]!!).secret)
+        assertEquals("PKR" to 10,store.settings())
+        store.restore(store.previous())
+        assertEquals(2,store.book().rows.size)
+    }
+    @Test fun windows() {
+        val now=LocalDate.now()
+        for(day in 0..8) store.write(Entry(Stock,name="Item",expiry=now.plusDays(day.toLong()).toString()))
+        assertEquals(8,store.book().alerts(Stock,now,7).size)
+        assertEquals(1,store.book().alerts(Stock,now,0).size)
+    }
+}
