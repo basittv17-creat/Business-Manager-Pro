@@ -11,3 +11,4 @@ assert pdf.startswith(b"%PDF") and pdf.rstrip().endswith(b"%%EOF")
 assert len(re.findall(rb"/Type\s*/Page\b",pdf))==1
 print("Android PDF contains one complete page")
 PY
+adb shell 'CLASSPATH=/data/local/tmp/business-check.dex app_process /system/bin com.awasigogera.business.ConnectivityCheck'
