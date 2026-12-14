@@ -749,3 +749,12 @@ Admin panel میں:
 12. آخر میں واضح بتائیں کہ کون سے features حقیقی طور پر مکمل/tested ہیں، کون سے owner OAuth setup یا دستی mobile testing کے منتظر ہیں، اور APK debug-signed ہے نہ کہ Play Store release-signed۔
 
 **Final acceptance:** ایپ کی پہلی screen پر Login/Sign Up اور تین ڈاٹس ہوں؛ Admin submenu سے الگ Login اور Admin Panel کھلے؛ ہر user کا local data offline کام کرے اور اسی user کے Google Drive/Sheets میں اس کی OAuth اجازت کے بعد sync ہو؛ Admin activity دیکھ سکے مگر دوسرے user کی private Drive کو بلا اجازت نہ کھول سکے؛ تمام تبدیلیاں `main` پر ہوں؛ اور اس کے بعد صرف ایک installable debug/testing APK تیار ہو۔ Play signing بعد کے مرحلے کے لیے مؤخر رہے۔
+
+
+### 27.12.9 کام کے دوران غیر ضروری سوالات نہ کرنا
+- Work/implementation agent پہلے سے موجود Master Command، repository، code، commits، Cloudflare configuration اور اس conversation میں دی گئی owner requirements کو خود پڑھ کر استعمال کرے؛ مالک سے وہی معلومات دوبارہ نہ پوچھے۔
+- معمولی design، coding، architecture، test یا implementation فیصلوں کے لیے بار بار سوالات نہ کرے۔ محفوظ، مفت اور موجودہ requirements سے مطابقت رکھنے والا فیصلہ خود کرے اور اسے documentation میں درج کرے۔
+- “کیا میں شروع کروں؟”، “کیا یہ feature بناؤں؟” یا پہلے سے منظور شدہ requirements کی دوبارہ تصدیق نہ مانگے۔ کام شروع کرکے آزادانہ طور پر مکمل کرے۔
+- صرف اسی وقت مالک سے رابطہ کرے جب واقعی ایسی لازمی معلومات/اجازت درکار ہو جو repository یا دستیاب configuration سے حاصل نہ ہو، مثلاً Google OAuth کی owner-only client configuration/consent، کسی اکاؤنٹ کی حقیقی authorization، یا موبائل پر physical install/manual test کا نتیجہ۔
+- ایسی رکاوٹ آنے پر باقی تمام آزاد اور محفوظ کام جاری رکھے؛ مکمل ہونے والے code کو `main` پر push کرے، blocker کی واضح فہرست دے، اور غیر مکمل feature کو مکمل ظاہر نہ کرے۔
+- کوئی paid option، billing، Play release signing، نیا external service یا غیر متعلقہ Cloudflare resource استعمال کرنے سے پہلے مالک کی واضح منظوری لازمی ہے؛ منظوری نہ ہو تو مفت متبادل یا محفوظ طور پر disabled حالت اختیار کرے۔
