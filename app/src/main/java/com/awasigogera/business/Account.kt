@@ -68,7 +68,9 @@ private fun MainActivity.auth(mode:String,address:String="") {
         if(verify)btn("Send verification code") {
             val e=normalized()
             if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) toast("Check email")
-            else work({ cloud.code(e,mode) }) { toast("Check your mailbox. Code expires in 10 minutes.") }
+            else work({ cloud.code(e,mode) }) {
+                toast("If this address can use this option, a code will arrive by email. The code expires in 10 minutes.")
+            }
         }
         val otp=if(verify)field("Email verification code *","",129).apply { protect() } else null
         val current=if(change)field("Current app password *","",129).apply { protect() } else null
@@ -167,10 +169,12 @@ fun MainActivity.accountMenu() {
 }
 fun MainActivity.synchronize(accept:Boolean=false) {
     val u=user?:return
+    if(busy)return
     syncStatus="Failed"
     work({
         val verified=cloud.resume()?:throw Denied()
-        if(verified.email!=u.email || verified.admin!=u.admin && cloud.online) throw Denied()
+        if(verified.email!=u.email || verified.change || verified.admin!=u.admin && cloud.online ||
+            !verified.admin && owner!=verified.email) throw Denied()
         if(cloud.online) cloud.sync(verified,owner,store,accept)
     }) { refresh() }
 }

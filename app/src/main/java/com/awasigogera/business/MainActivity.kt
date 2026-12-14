@@ -72,6 +72,7 @@ open class MainActivity:Activity() {
     lateinit var book:Book
     lateinit var body:Box
     private lateinit var scroll:ScrollView
+    private lateinit var loading:android.widget.ProgressBar
     private val executor=Executors.newSingleThreadExecutor()
     var currency="Rs."
     var days=7
@@ -97,10 +98,12 @@ open class MainActivity:Activity() {
     fun <T> work(task:()->T,done:(T)->Unit) {
         if(busy) return
         busy=true
+        loading.visibility=View.VISIBLE
         executor.execute {
             val result=runCatching { synchronized(ledgerLock) { task() } }
             runOnUiThread {
                 busy=false
+                loading.visibility=View.GONE
                 if(!isDestroyed) result.fold(done) {
                     if(it is Denied) { cloud.clear(); locked() }
                     if(it is Conflict) { resolveConflict(); return@runOnUiThread }
@@ -218,6 +221,13 @@ open class MainActivity:Activity() {
             more=btn("⋮") { overflow(more) }
             more.contentDescription="More"
         }
+        loading=android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate=true
+            indeterminateTintList=android.content.res.ColorStateList.valueOf(Gold.ink)
+            contentDescription="Working"
+            visibility=View.GONE
+        }
+        layout.addView(loading,LinearLayout.LayoutParams(-1,dp(4)))
         scroll=ScrollView(this)
         body=Box(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(16)) }
         scroll.addView(body)

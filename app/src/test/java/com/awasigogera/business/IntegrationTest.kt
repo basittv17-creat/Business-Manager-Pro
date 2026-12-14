@@ -44,6 +44,7 @@ class IntegrationTest {
             cloud.code(owner,"bootstrap")
             cloud.register(owner,"Owner",code,temporary.toCharArray(),"bootstrap")
             assertTrue(cloud.login(owner,temporary.toCharArray(),true).change)
+            assertTrue(client().resume()!!.change)
             cloud.changePassword(owner,temporary.toCharArray(),changed.toCharArray())
             assertNull(cloud.resume())
             assertTrue(cloud.login(owner,changed.toCharArray(),true).admin)

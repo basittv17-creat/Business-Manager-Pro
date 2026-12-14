@@ -631,3 +631,10 @@ Admin panel میں:
 - Do not create or activate the Admin account until mailbox ownership verification and the protected one-time bootstrap are complete. The supplied email address alone is not proof of mailbox ownership.
 - The owner must receive the safe steps to sign in and change the temporary password, but never receive or expose stored password hashes, tokens, or bootstrap secrets.
 - This requirement supersedes any earlier assumption that the Admin must invent a new password during onboarding; the owner-selected temporary password is preferred if and only if it can be handled through the secure runtime flow above.
+
+### 27.11 عملی پیش رفت — 2026-12-14
+
+- Android سورس اب لاگ اِن اور سنک کے لیے مخصوص Cloudflare Worker اور D1 استعمال کرتا ہے۔ Firebase Auth اور Firestore کا سابقہ کوڈ اور انحصارات ہٹا دیے گئے ہیں۔ Google Drive اور Sheets کی مجاز برآمد الگ ہے۔
+- مخصوص D1 پر `0002_security.sql` کی جدولیں موجود ہیں۔ جانچ کے وقت ڈیٹابیس میں کوئی Admin اکاؤنٹ موجود نہیں تھا۔ Worker کے پاس ڈیٹابیس اور ابتدائی Admin کی محفوظ ترتیب موجود ہے۔ حقیقی ای میل کے لیے منظور شدہ ارسال کنندہ اور `EMAIL` کی بائنڈنگ درکار ہیں۔
+- Admin کی پہلی لاگ اِن کی پابندی ایپ دوبارہ کھولنے پر برقرار رہتی ہے۔ عارضی پاس ورڈ کی تبدیلی تک متعلقہ سرور سیشن سے کاروباری ریکارڈ اور Admin Panel بند رہتے ہیں۔ فراہم کنندہ جس تصدیقی کوڈ کو پہنچانے میں ناکام ہو، اسے دوبارہ استعمال نہیں کیا جا سکتا۔
+- عارضی نیٹ ورک، سروس اور کوٹے کی رکاوٹ پر WorkManager زیرِ التوا تبدیلیوں کو SQLite میں رکھ کر مقررہ وقفے سے دوبارہ کوشش کرتا ہے۔ مالک کے حقیقی میل باکس، پروڈکشن لاگ اِن اور نجی سائننگ کی تصدیق آخری APK کی شرط ہے۔

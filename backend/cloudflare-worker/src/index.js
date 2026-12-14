@@ -70,10 +70,17 @@ async function route(req,env){
       const purpose=b.purpose
       check(["signup","bootstrap","reset"].includes(purpose))
       check(root&&env.EMAIL&&env.SENDER&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
+      if(purpose==="bootstrap"&&(email!==root||u))return {ok:true}
+      if(purpose==="reset"&&(!u?.verified_at||u.status!=="ACTIVE"||u.must_change))return {ok:true}
+      if(purpose==="signup"&&(email===root||u))return {ok:true}
       const code=random().slice(0,24)
       const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,code].join(":"))
       await q("INSERT OR REPLACE INTO challenges VALUES(?,?,?,?)",email,purpose,proof,now+600000).run()
-      await mail(env,email,"Business Manager Pro • "+purpose,"Your one-time verification code expires in 10 minutes. Never share it.\n"+code)
+      try{
+        await mail(env,email,"Business Manager Pro • "+purpose,"Your one-time verification code expires in 10 minutes. Never share it.\n"+code)
+      }catch{
+        await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=?",email,purpose,proof).run()
+      }
       return {ok:true}
     }
     if(path.endsWith("/login")){
@@ -84,18 +91,20 @@ async function route(req,env){
     }
     const purpose=path==="/admin/bootstrap"?"bootstrap":path==="/auth/reset"?"reset":"signup"
     check(root&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
+    const admin=purpose==="bootstrap"
+    const name=purpose==="reset"?null:text(b.name,100,2).trim()
+    if(purpose!=="reset")check(name.length>=2)
+    credential(b.proof)
     const proof=await hash([purpose==="bootstrap"?env.BOOTSTRAP_SECRET:"verify",purpose,email,text(b.code,24,24)].join(":"))
     const consumed=await q("DELETE FROM challenges WHERE email=? AND purpose=? AND proof=? AND expires>?",email,purpose,proof,now).run()
     check(consumed.meta.changes===1,401)
     const salt=random(),digest=await derive(b.proof,salt)
     if(purpose==="reset"){
-      if(u?.verified_at&&u.status==="ACTIVE")await updatePassword(u,digest,salt,"reset")
+      if(u?.verified_at&&u.status==="ACTIVE"&&!u.must_change)await updatePassword(u,digest,salt,"reset")
       return {ok:true}
     }
-    const admin=purpose==="bootstrap"
     check((email===root)===admin,403)
     if(u)return {ok:true}
-    const name=text(b.name,100,2).trim(); check(name.length>=2)
     const invited=!admin&&await one("SELECT id FROM invitations WHERE organization_id=? AND email=? AND status='PENDING' AND expires_at>? LIMIT 1",org,email,new Date().toISOString())
     const uid=uuid()
     await atomic(q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -133,8 +142,8 @@ async function route(req,env){
     await updatePassword(u,await derive(b.proof,salt),salt,"change-password")
     return {ok:true}
   }
+  if(path==="/me")return {email:u.email,admin:u.role==="ADMIN",change:!!u.must_change}
   check(!u.must_change,403)
-  if(path==="/me")return {email:u.email,admin:u.role==="ADMIN",change:false}
   const admin=u.role==="ADMIN"
   if(path.startsWith("/admin/"))check(admin,403)
   const offset=number(b.offset??0,0,1000000)

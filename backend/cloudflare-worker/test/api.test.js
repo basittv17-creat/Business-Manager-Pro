@@ -35,9 +35,16 @@ let admin,user
 test('verified bootstrap, password gate, change and revocation',async()=>{
   await call('/admin/bootstrap',{email,proof:old,name:'Owner',code:proof().slice(0,24)},null,401)
   assert.equal((await DB.prepare('select count(*) n from users').bind().first()).n,0)
+  await call('/auth/code',{email:a,purpose:'bootstrap'})
+  assert.equal(messages.has(a),false)
   await signup(email,'bootstrap')
+  messages.delete(email)
+  await call('/auth/code',{email,purpose:'bootstrap'})
+  await call('/auth/code',{email,purpose:'reset'})
+  assert.equal(messages.has(email),false)
   const s=await call('/admin/login',{email,proof:old})
   assert.equal(s.change,true)
+  assert.equal((await call('/me',{},s.token)).change,true)
   await call('/admin/overview',{},s.token,403)
   await call('/auth/change',{current:old,proof:newProof},s.token)
   await call('/me',{},s.token,401)
@@ -91,4 +98,20 @@ test('reset, disable, logout and rate limits',async()=>{
   await call('/auth/logout',{},admin.token)
   await call('/me',{},admin.token,401)
   for(let i=0;i<5;i++)await call('/auth/code',{email:'test@example.test',purpose:'signup'},null,i===4?429:200)
+})
+test('undelivered verification code cannot be redeemed',async()=>{
+  const recipient='undelivered@example.test'
+  const send=env.EMAIL.send
+  let attemptedCode
+  env.EMAIL.send=({text})=>{
+    attemptedCode=text.split('\n').at(-1)
+    throw Error('Delivery unavailable')
+  }
+  try{
+    await call('/auth/code',{email:recipient,purpose:'signup'})
+    assert.equal(attemptedCode.length,24)
+    await call('/auth/signup',{email:recipient,code:attemptedCode,name:'User',proof:old},null,401)
+  }finally{
+    env.EMAIL.send=send
+  }
 })

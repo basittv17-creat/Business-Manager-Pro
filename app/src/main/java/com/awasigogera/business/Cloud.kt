@@ -107,7 +107,7 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
             val profile=request("/me")
             require(profile.getString("email")==s.getString("email"))
             online=true
-            return Identity(s.getString("email"),profile.getBoolean("admin"),s.getLong("until"),s.getBoolean("change"))
+            return Identity(s.getString("email"),profile.getBoolean("admin"),s.getLong("until"),profile.getBoolean("change"))
         } catch(_:Denied) { clear();return null }
         catch(e:Exception) {
             if(e !is java.io.IOException && e !is Quota && e !is Unavailable)throw e
