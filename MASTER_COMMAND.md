@@ -539,3 +539,67 @@ Admin panel میں:
 **Completion rule:** Login screen یا Admin UI دکھا دینا کافی نہیں۔ یہ feature اسی وقت مکمل سمجھا جائے گا جب authentication، server-side role enforcement، employee data isolation، admin CRUD، secure sync، logout/revocation اور مذکورہ tests عملی طور پر کام کریں۔
 
 **APK restriction unchanged:** تمام مطلوبہ coding اور verification مکمل ہونے اور آخری source code `main` branch پر push ہونے کے بعد ہی صرف ایک final APK تیار کریں؛ کوئی AAB نہ بنائیں۔
+
+
+## 27. Cloudflare Backend Migration — Business Manager Pro (2026-12-14)
+
+**یہ سیکشن سابقہ Firebase backend کی منصوبہ بندی کو Business Manager Pro کے لیے supersede کرتا ہے۔** Firebase connector دستیاب نہ ہونے کی وجہ سے اس پروجیکٹ کا نیا cloud backend Cloudflare ہوگا۔ اس فیصلے کا اطلاق صرف اسی repository اور Business Manager Pro کے نئے الگ وسائل پر ہے۔ کسی دوسرے Cloudflare project، Worker، D1 database، KV namespace، R2 bucket یا موجودہ app کو پڑھنے کے علاوہ تبدیل، delete، rename یا overwrite نہ کریں۔
+
+### 27.1 Isolated Cloudflare resources
+- Dedicated D1 database: `business-manager-pro-prod` (created 2026-12-14, APAC primary).
+- D1 database ID: `85194cf9-1be3-41ae-9f9e-da3a6c61924b`.
+- Account: user's already connected Cloudflare account. Do not expose account credentials or tokens in source.
+- Create a new dedicated Worker named `business-manager-pro-api`; bind only this dedicated D1 database using a binding such as `DB`.
+- Never reuse or modify the existing `voting-poster-referrals` Worker or D1 database.
+- Never create paid resources, enable billing, or upgrade plans without explicit approval. Respect current Cloudflare plan quotas and retain all local data if limits are reached.
+
+### 27.2 First launch and authentication experience
+- On first app launch with no valid local session, show a dedicated welcome/auth screen with **Sign Up**, **Log In**, and the three-dot overflow menu.
+- Employee self-registration may create a PENDING account only; it must not grant access to business data until an Admin approves it or issues a valid invitation.
+- Support email + app-specific password authentication. The user enters their Gmail address as an email identifier, but the password is a password created for this app—not their Google/Gmail account password. Never collect, transmit, or store a Google account password.
+- Passwords must be salted and hashed using a modern password KDF (prefer Argon2id where supported; otherwise PBKDF2-HMAC-SHA-256 with a strong per-user random salt and calibrated work factor). Never store plaintext or reversible passwords.
+- Google Sign-In may be offered as an optional identity provider only after Google OAuth client configuration and server-side ID-token verification are correctly configured. Do not treat an unverified client email as identity.
+- Use short-lived access tokens, rotating/revocable refresh sessions, secure Android Keystore-backed local token storage, TLS only, rate limits, login throttling, and generic authentication errors.
+- Explicit logout revokes the server session when online and clears local credentials. App restart should retain a valid session securely; no repeated login unless expired/revoked or user logs out.
+- Email verification/password reset must not be claimed functional until a verified email delivery method is configured. Never reveal whether an email is registered in public auth responses.
+
+### 27.3 Three-dot menu and Admin Panel
+- Top app bar must include a three-dot overflow menu with Language, Privacy Policy, About, and Admin.
+- Admin menu item opens a separate **Admin Login** flow. Admin access is never granted merely because a user knows or types an email address.
+- First Admin identity must be explicitly supplied and confirmed by the owner, then bootstrapped securely through a one-time protected server-side setup process. Do not invent, hardcode, seed, or publish an Admin Gmail, password, token, or backdoor.
+- Admin signs in using the app-specific password or a verified Google identity linked to the approved Admin account.
+- Admin Panel: list employees, approve/invite, activate/deactivate, inspect their customer/record counts, open authorized employee workspaces, manage customers and business records, and inspect immutable/append-only audit events.
+- Employee accounts must not see the Admin Panel or other employees' private data. Enforce this in Worker API authorization and SQL scoping, not merely by hiding UI buttons.
+- All writes must validate organization membership, role, ownership, record version, and permitted action server-side.
+
+### 27.4 Offline-first local storage and cloud synchronization
+- SQLite remains the source for immediate local entry and offline work. Do not block customer, sales, expense, stock, or other permitted data entry because internet is unavailable.
+- Every local record must have stable UUID, organization/user ownership, created/updated timestamps, sync state, and version metadata.
+- Use a durable outbox/change queue with idempotency keys. Retry safely after connectivity returns; never duplicate financial transactions.
+- Worker validates each operation and writes to D1 with transactional consistency. Keep audit log entries for create/update/delete, actor, target, action, timestamp, and relevant metadata (never secrets).
+- Employee reads/writes are restricted to records assigned to that employee unless Admin explicitly grants broader scope. Admin can access all records in the organization.
+- Conflicts must be detected by record version; never silently overwrite unsynced financial changes with last-write-wins. Keep a local recovery copy and offer a clear resolution flow.
+- Deactivation/revocation blocks new online requests immediately after the next successful authorization check. Offline access has a short bounded grace period and must lock when it expires.
+- Local data must remain intact on quota, network, server, or authentication errors. Do not auto-delete local records.
+
+### 27.5 D1 schema and Worker API
+- Dedicated D1 currently has initial tables: organizations, users, sessions, invitations, customers, audit_logs, and sync_changes, plus indexes and foreign-key relationships. Continue schema changes as numbered migrations committed in this repository.
+- Add remaining business entities (vendors, stock, sales, expenses, purchases, payments/receipts, settings and sync cursors) with tenant and owner scoping, indexes, constraints, and migrations.
+- Worker routes must include health/version, sign-up, login, refresh, logout, invitation/approval, employee management, customer CRUD, authorized record sync, audit retrieval, and admin overview.
+- Validate all request bodies, sizes, IDs, dates, monetary values, pagination, and ownership. Use prepared/bound SQL parameters; no SQL string concatenation from user input.
+- Store only password hashes and token hashes; do not log passwords, bearer tokens, refresh tokens, or sensitive customer/license credentials.
+- Configure CORS narrowly for the app's actual clients; CORS is not authorization. Add abuse/rate limits to public auth endpoints.
+- Use environment secrets for signing keys and OAuth client secrets; never commit secrets to GitHub or put them in Android BuildConfig. Rotate compromised secrets.
+
+### 27.6 Privacy, quotas, and acceptance tests
+- Provide clear privacy notice explaining account data, business contact information, employee/admin visibility, audit logging, sync, and account deactivation.
+- Check Cloudflare current plan limits before deployment and monitor D1/Workers quotas. No automatic paid upgrade or charge. On quota errors, preserve local queue and explain sync is paused.
+- Test: first-launch auth, sign-up pending state, approved employee login, Admin login, restart session, explicit logout, password hashing, rate limiting, disabled user, employee isolation, Admin overview/CRUD, audit log, offline entry, reconnect sync, idempotency, conflict handling, database migration, and no secret leakage.
+- Test Worker and D1 in a development/test environment before production deployment. Do not populate real employee or customer data until security tests pass.
+- Do not build APK until all required coding, Cloudflare Worker implementation, Android integration, security tests, build tests, and push to `main` are complete. Final deliverable remains exactly one APK; never build AAB.
+
+### 27.7 Migration from existing Firebase-oriented code
+- Audit and replace the existing Firebase/Firestore/Google sign-in implementation in the Android app and backend documentation with the Cloudflare Worker + D1 architecture described above.
+- Remove Firebase-specific dependencies/configuration only after equivalent Cloudflare flows and tests are implemented and verified.
+- Do not leave misleading Firebase setup instructions or UI messages after migration.
+- Preserve all existing local SQLite business records and app functionality. Use versioned migrations and do not reset the database.
