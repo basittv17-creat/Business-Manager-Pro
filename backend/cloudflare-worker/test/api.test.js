@@ -48,7 +48,7 @@ test('owner-only provisioning requires an unexpired D1 challenge and consumes it
   const s=await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode})
   assert.equal(s.admin,true)
   assert.equal(s.change,true)
-  assert.equal(await DB.prepare("SELECT proof FROM challenges WHERE email=? AND purpose='admin-bootstrap'").bind(email).first(),null)
+  assert.ok(!(await DB.prepare("SELECT proof FROM challenges WHERE email=? AND purpose='admin-bootstrap'").bind(email).first()))
   await call('/admin/bootstrap',{email,proof:old,name:'Owner',bootstrapCode},null,409)
   await call('/auth/reset',{email,proof:newProof},null,401)
   assert.equal(s.change,true)
