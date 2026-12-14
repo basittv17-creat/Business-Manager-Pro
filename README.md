@@ -35,7 +35,7 @@ SQLite v3 میں سابقہ ریکارڈ محفوظ رہتے ہیں۔ ہر کھ�
 
 ## جانچ
 
-JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلتا ہے۔ CI میں Miniflare D1 اور Android 14 پر الگ PDF ٹیسٹ بھی ہیں۔ نقلی میل باکس اور مقامی D1 کو حقیقی لاگ اِن یا پروڈکشن تصدیق نہ سمجھیں۔ صرف مکمل عملی تصدیق اور محفوظ ریلیز سائننگ کے بعد ایک APK کی اجازت ہے۔
+JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلائیں۔ CI میں `gradle :app:compileReleaseKotlin :app:lintRelease` سے ریلیز سورس بھی چیک ہوتا ہے۔ Miniflare D1 اور Android 14 پر الگ PDF اور HTTPS ٹیسٹ ہیں۔ حقیقی لاگ اِن اور پروڈکشن ای میل الگ تصدیق چاہتے ہیں۔ صرف مکمل عملی تصدیق اور محفوظ ریلیز سائننگ کے بعد ایک APK کی اجازت ہے۔
 
 ## ریلیز کی محفوظ ترتیب
 
