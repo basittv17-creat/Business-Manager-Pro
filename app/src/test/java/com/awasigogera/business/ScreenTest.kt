@@ -168,7 +168,7 @@ class ScreenTest {
             a.root { a.loginPage() }
             click("Sign Up")
             password=views().filterIsInstance<EditText>().first { it.contentDescription=="New app password *" }
-            assertTrue(password.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_NEW_PASSWORD))
+            assertTrue(password.autofillHints.orEmpty().contains("newPassword"))
             val repeat=views().filterIsInstance<EditText>().first { it.contentDescription=="Confirm app password *" }
             assertNotEquals(View.IMPORTANT_FOR_AUTOFILL_YES,repeat.importantForAutofill)
 
@@ -178,7 +178,7 @@ class ScreenTest {
             password=views().filterIsInstance<EditText>().first { it.contentDescription=="New app password *" }
             assertEquals(View.IMPORTANT_FOR_AUTOFILL_YES,email.importantForAutofill)
             assertTrue(current.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_PASSWORD))
-            assertTrue(password.autofillHints.orEmpty().contains(View.AUTOFILL_HINT_NEW_PASSWORD))
+            assertTrue(password.autofillHints.orEmpty().contains("newPassword"))
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun newPasswordLengthPolicy() {

@@ -81,8 +81,13 @@ class IntegrationTest {
             val manager=cloud.login(owner,changed.toCharArray(),true)
             val adminSession=cloud.sessionId()
             offline=true
-            assertNull(client().resume())
+            val offlineAdmin=client()
+            val retainedAdmin=offlineAdmin.resume()
+            assertNotNull(retainedAdmin)
+            assertTrue(retainedAdmin!!.admin)
+            assertFalse(offlineAdmin.online)
             assertEquals(adminSession,cloud.sessionId())
+            assertThrows(java.io.IOException::class.java){offlineAdmin.members()}
             offline=false
             assertTrue(cloud.resume()!!.admin)
             Store(ctx,vault,person,owner).use { store->

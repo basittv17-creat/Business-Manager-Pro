@@ -109,7 +109,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
             protect()
             when {
                 login->allowPasswordManager(View.AUTOFILL_HINT_PASSWORD)
-                !bootstrap->allowPasswordManager(View.AUTOFILL_HINT_NEW_PASSWORD)
+                !bootstrap->allowPasswordManager("newPassword")
             }
         }
         val repeat=if(!login)field("Confirm app password *","",129).apply { protect() } else null

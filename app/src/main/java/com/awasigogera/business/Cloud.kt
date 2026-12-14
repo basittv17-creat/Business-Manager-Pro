@@ -126,9 +126,11 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         catch(e:Exception) {
             if(e !is java.io.IOException && e !is Quota && e !is Unavailable)throw e
             val until=s.getLong("until")
-            if(s.getBoolean("admin") || s.getBoolean("change") ||
+            if(s.getBoolean("change") ||
                 until-System.currentTimeMillis() !in 1L..1800000L)return null
-            return Identity(s.getString("email"),false,until)
+            // Keep a still-valid local Admin session during transient network/Cloudflare outages.
+            // Admin-only server data remains unavailable while online=false and is re-authorized by the Worker.
+            return Identity(s.getString("email"),s.getBoolean("admin"),until,s.getBoolean("change"))
         }
     }
     private fun pages(path:String,key:String):List<JSONObject> {
