@@ -1,0 +1,54 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function email() { return request.auth.token.email; }
+    function google() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == "google.com";
+    }
+    function member() {
+      return get(/databases/$(db)/documents/members/$(email())).data;
+    }
+    function active() {
+      return google() && member().active == true &&
+        member().role in ['ADMIN','EMPLOYEE'] && member().email == email();
+    }
+    function admin() { return active() && member().role == "ADMIN"; }
+    function scope(owner) { return active() && (owner == email() || admin()); }
+    function recorded(kind,id) {
+      let event = request.resource.data.event;
+      let log = getAfter(/databases/$(db)/documents/audit/$(event)).data;
+      return !exists(/databases/$(db)/documents/audit/$(event)) &&
+        log.actor == email() && log.kind == kind && log.target == id;
+    }
+    match /members/{id} {
+      allow get: if google() && (id == email() || admin());
+      allow list: if admin();
+      allow create,update: if admin() && id != email() &&
+        request.resource.data.keys().hasOnly(['email','name','role','active','created','event']) &&
+        request.resource.data.email == id && request.resource.data.name is string &&
+        request.resource.data.created is int && request.resource.data.active is bool &&
+        request.resource.data.role in ['ADMIN','EMPLOYEE'] && recorded('member',id);
+    }
+    match /audit/{event} {
+      allow read: if admin();
+      allow create: if active() && request.resource.data.keys().hasOnly(['actor','kind','target','action','at']) &&
+        request.resource.data.actor == email() && request.resource.data.at == request.time &&
+        request.resource.data.action is string && request.resource.data.action.size() <= 160 &&
+        ((request.resource.data.kind == 'member' && admin()) ||
+         (request.resource.data.kind in ['ledger','session'] && scope(request.resource.data.target)));
+    }
+    match /ledgers/{owner} {
+      allow get: if scope(owner);
+      allow list: if admin();
+      function valid() {
+        let x = request.resource.data;
+        return scope(owner) && x.keys().hasOnly(['owner','actor','version','event','data','customers','sales']) &&
+          x.owner == owner && x.actor == email() && x.version is int && x.data is string &&
+          x.data.size() <= 750000 && x.customers is int && x.sales is int && recorded('ledger',owner);
+      }
+      allow create: if valid() && request.resource.data.version == 1;
+      allow update: if valid() && request.resource.data.version == resource.data.version + 1;
+    }
+  }
+}
