@@ -50,7 +50,6 @@ private fun MainActivity.sendReport(token:String?) {
         }
         require(cloud.resume()?.admin==true && cloud.online)
         require(api("https://www.googleapis.com/oauth2/v3/userinfo").getString("email")==u.email) { "Use the approved admin account" }
-        cloud.audit(u,"export "+(if(sheet) "Sheets" else "Drive")+" "+scope)
         val name="Business Manager Pro "+today()
         if(sheet) {
             val data=JSONArray()

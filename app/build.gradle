@@ -5,15 +5,11 @@ plugins {
 android {
     namespace 'com.awasigogera.business'
     compileSdk 35
-    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'com.awasigogera.business'
         minSdk 26
         targetSdk 35
         versionCode 1
-        ["PROJECT_ID","WEB_CLIENT_ID","FIREBASE_API_KEY"].each { key ->
-            buildConfigField "String",key,groovy.json.JsonOutput.toJson(System.getenv("BMP_"+key) ?: "")
-        }
         versionName '1.0.0'
     }
     compileOptions {
@@ -25,9 +21,6 @@ android {
 dependencies {
     implementation "androidx.work:work-runtime:2.9.1"
     implementation "com.google.android.gms:play-services-auth:21.3.0"
-    implementation "androidx.credentials:credentials:1.3.0"
-    implementation "androidx.credentials:credentials-play-services-auth:1.3.0"
-    implementation "com.google.android.libraries.identity.googleid:googleid:1.1.1"
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

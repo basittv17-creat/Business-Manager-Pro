@@ -12,7 +12,7 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
         try {
             val u=cloud.resume()?:return Result.failure()
             if(!cloud.online) return Result.retry()
-            if(u.email!=owner || inputData.getString("session")!=cloud.sessionId()) return Result.failure()
+            if(u.change || u.email!=owner || inputData.getString("session")!=cloud.sessionId()) return Result.failure()
             Store(applicationContext,owner=owner,actor=u.email).use { db->
                 if(db.state().second) cloud.sync(u,owner,db)
             }
@@ -22,7 +22,7 @@ class Retry(context:Context,parameters:WorkerParameters):Worker(context,paramete
     }
 }
 internal fun MainActivity.enqueuePending() {
-    if(user?.email!=owner || owner.isEmpty() || !cloud.configured) return
+    if(user?.email!=owner || owner.isEmpty()) return
     val request=OneTimeWorkRequest.Builder(Retry::class.java)
         .setInputData(Data.Builder().putString("scope",owner).putString("session",cloud.sessionId()).build())
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

@@ -19,7 +19,7 @@ fun MainActivity.pickFile(name:String,mime:String,done:(android.net.Uri)->Unit) 
 fun MainActivity.settings() {
     with(body) {
         label("Settings",25)
-        label("Business Manager Pro  •  1.0.0\nOffline SQLite v2  •  ${book.rows.size} records")
+        label("Business Manager Pro  •  1.0.0\nOffline SQLite v3  •  ${book.rows.size} records")
         val unit=field("Currency",currency)
         val window=field("Expiry alert days (0–3650)",days.toString(),2)
         btn("Save preferences",true) {

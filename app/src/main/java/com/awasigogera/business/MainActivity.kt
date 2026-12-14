@@ -36,14 +36,14 @@ open class MainActivity:Activity() {
         super.onResume()
         val u=user?:return
         if(u.until<=System.currentTimeMillis()) { recreate(); return }
-        if(!busy && cloud.configured) work({ cloud.resume() }) { verified->
+        if(!busy) work({ cloud.resume() }) { verified->
             if(verified==null || verified.email!=u.email || (!verified.admin && owner!=verified.email) ||
                 verified.admin!=u.admin) locked()
         }
     }
     open fun startSession() {
         locked()
-        if(cloud.configured) work({ cloud.resume() }) { if(it!=null) enter(it,it.email) }
+        work({ cloud.resume() }) { if(it?.change==true) forceChange(it) else if(it!=null) enter(it,it.email) }
     }
     fun locked() {
         handler.removeCallbacks(lock)
@@ -53,7 +53,7 @@ open class MainActivity:Activity() {
         root { loginPage() }
     }
     internal fun enter(u:Identity,scope:String) {
-        require(u.email==scope || u.admin)
+        require(!u.change && (u.email==scope || u.admin))
         if(::store.isInitialized) {
             val old=store
             executor.execute { old.close() }
@@ -105,6 +105,7 @@ open class MainActivity:Activity() {
                     if(it is Denied) { cloud.clear(); locked() }
                     if(it is Conflict) { resolveConflict(); return@runOnUiThread }
                     toast(when(it) {
+                        is Unavailable -> "Service or verified email delivery unavailable"
                         is Quota -> "Free quota or size limit reached. Local changes kept."
                         is Denied -> "Access denied. Sign in again."
                         is IllegalArgumentException -> it.message?:"درست معلومات درج کریں"
@@ -213,6 +214,9 @@ open class MainActivity:Activity() {
             label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
             btn("Search") { go { listing(null) } }
             btn("Refresh") { refresh() }
+            lateinit var more:android.widget.Button
+            more=btn("⋮") { overflow(more) }
+            more.contentDescription="More"
         }
         scroll=ScrollView(this)
         body=Box(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),dp(8),dp(10),dp(16)) }

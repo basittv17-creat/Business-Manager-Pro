@@ -98,4 +98,21 @@ class StoreTest {
             }
         }
     }
+    @Test fun queueSurvivesReopenAndRetainsRecordIdentity() {
+        val id=store.write(Entry(Customer,name="C"))
+        val first=store.next()!!
+        store.close()
+        assertEquals(first.toString(),store.next()!!.toString())
+        store.write(store.book()[id]!!.copy(name="Updated"))
+        store.acknowledge(first,1)
+        val second=store.next()!!
+        assertEquals(first.getString("uuid"),second.getString("uuid"))
+        assertNotEquals(first.getString("op"),second.getString("op"))
+        assertEquals(1,second.getInt("version"))
+        assertEquals("Updated",second.getJSONObject("data").getString("name"))
+        store.acknowledge(second,2)
+        assertNull(store.next())
+        store.write(store.book()[id]!!,true)
+        assertTrue(store.next()!!.isNull("data"))
+    }
 }

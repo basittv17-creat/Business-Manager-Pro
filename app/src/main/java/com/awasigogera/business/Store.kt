@@ -32,7 +32,7 @@ internal class Vault(private val testKey:SecretKey?=null) {
 }
 
 internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
-    private val owner:String="",private val actor:String=owner):SQLiteOpenHelper(ctx,dbName(owner),null,2) {
+    private val owner:String="",private val actor:String=owner):SQLiteOpenHelper(ctx,dbName(owner),null,3) {
     companion object {
         fun dbName(scope:String):String {
             if(scope=="") return "ledger.db"
@@ -56,6 +56,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.execSQL("CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1),currency TEXT NOT NULL,days INTEGER NOT NULL)")
         db.execSQL("INSERT INTO settings VALUES(1,'Rs.',7)")
         migrate(db)
+        installQueue(db)
     }
     private fun migrate(db:SQLiteDatabase) {
         db.execSQL("ALTER TABLE entries ADD COLUMN address TEXT NOT NULL DEFAULT ''")
@@ -74,8 +75,52 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.execSQL("INSERT INTO syncState VALUES(1,0)")
     }
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
-        check(old==1 && new==2)
-        migrate(db)
+        check(old in 1..2 && new==3)
+        if(old==1) migrate(db)
+        installQueue(db)
+    }
+    private fun installQueue(db:SQLiteDatabase) {
+        db.execSQL("CREATE TABLE object_ids(local INTEGER PRIMARY KEY,uuid TEXT NOT NULL UNIQUE)")
+        db.execSQL("CREATE TABLE outbox(seq INTEGER PRIMARY KEY AUTOINCREMENT,op TEXT UNIQUE NOT NULL,local INTEGER NOT NULL REFERENCES object_ids(local),data TEXT)")
+        db.execSQL("CREATE INDEX queue_local ON outbox(local)")
+        seed(db)
+    }
+    private fun seed(db:SQLiteDatabase) {
+        db.execSQL("UPDATE syncState SET revision=0")
+        db.execSQL("UPDATE changes SET pending=1,version=0 WHERE deleted=0")
+        db.execSQL("UPDATE changes SET pending=0,version=0 WHERE deleted=1")
+        db.rawQuery("SELECT id FROM entries ORDER BY id",null).use { c->
+            while(c.moveToNext()) queue(db,c.getLong(0),false)
+        }
+    }
+    private fun queue(db:SQLiteDatabase,local:Long,delete:Boolean) {
+        db.execSQL("INSERT OR IGNORE INTO object_ids VALUES(?,?)",arrayOf<Any>(local,java.util.UUID.randomUUID().toString()))
+        val data=if(delete) null else db.rawQuery("SELECT "+shared.joinToString(",")+" FROM entries WHERE id=?",arrayOf(local.toString())).use { c->
+            check(c.moveToFirst())
+            JSONObject().apply { shared.forEachIndexed { i,k-> if(!c.isNull(i)) put(k,c.getString(i)) } }.toString()
+        }
+        db.insertOrThrow("outbox",null,ContentValues().apply {
+            put("local",local); put("op",java.util.UUID.randomUUID().toString()); put("data",data)
+        })
+    }
+    fun next():JSONObject?=readableDatabase.rawQuery("""SELECT o.op,o.local,m.uuid,c.version,s.revision,o.data
+        FROM outbox o JOIN object_ids m ON m.local=o.local JOIN changes c ON c.recordId=o.local
+        CROSS JOIN syncState s ORDER BY o.seq LIMIT 1""",null).use { c->
+        if(!c.moveToFirst()) null else JSONObject().put("owner",owner).put("op",c.getString(0))
+            .put("local",c.getLong(1)).put("uuid",c.getString(2)).put("version",c.getLong(3))
+            .put("cursor",c.getLong(4)).put("data",if(c.isNull(5)) JSONObject.NULL else JSONObject(c.getString(5)))
+    }
+    fun acknowledge(operation:JSONObject,revision:Long) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            val id=operation.getLong("local")
+            check(revision==operation.getLong("cursor")+1L && state().first==revision-1)
+            check(db.delete("outbox","op=?",arrayOf(operation.getString("op")))==1)
+            db.execSQL("UPDATE changes SET version=version+1,pending=EXISTS(SELECT 1 FROM outbox WHERE local=?) WHERE recordId=?",arrayOf<Any>(id,id))
+            db.execSQL("UPDATE syncState SET revision=?",arrayOf<Any>(revision))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
     fun settings()=readableDatabase.rawQuery("SELECT currency,days FROM settings",null).use {
         check(it.moveToFirst())
@@ -135,6 +180,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                 arrayOf<Any>(if(delete) 1 else 0,actor,now,id))
             db.execSQL("INSERT INTO audit VALUES(?,?,?,?,?,?)",arrayOf<Any>(
                 java.util.UUID.randomUUID().toString(),actor,if(delete) "delete" else if(prev==null) "create" else "edit",e.kind.name,id,now))
+            queue(db,id,delete)
             val next=book()
             next.rows.forEach(next::validate)
             db.setTransactionSuccessful()
@@ -151,7 +197,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val bytes=ByteArrayOutputStream()
         DataOutputStream(bytes).use {
             it.writeUTF("Business Manager Pro 1.0.0")
-            it.writeInt(2)
+            it.writeInt(3)
             it.writeLong(System.currentTimeMillis())
             file.inputStream().use { input->input.copyTo(it) }
         }
@@ -173,11 +219,11 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val stage=File(file.parentFile,dbName(owner)+".stage")
         try {
             DataInputStream(bytes.inputStream()).use { data ->
-                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt()==2 && data.readLong()>0)
+                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt() in 2..3 && data.readLong()>0)
                 stage.outputStream().use { data.copyTo(it) }
             }
             SQLiteDatabase.openDatabase(stage.path,null,SQLiteDatabase.OPEN_READONLY).use { db ->
-                require(db.version==2)
+                require(db.version in 2..3)
                 require(db.rawQuery("PRAGMA integrity_check",null).use { it.moveToFirst() && it.getString(0)=="ok" })
                 require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })
             }
@@ -194,6 +240,13 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                         db.execSQL("DELETE FROM $table")
                         db.execSQL("INSERT INTO $table SELECT * FROM saved.$table")
                     }
+                    db.delete("outbox",null,null)
+                    db.delete("object_ids",null,null)
+                    val version=db.rawQuery("PRAGMA saved.user_version",null).use { it.moveToFirst();it.getInt(0) }
+                    if(version==3) {
+                        db.execSQL("INSERT INTO object_ids SELECT * FROM saved.object_ids")
+                        db.execSQL("INSERT INTO outbox SELECT * FROM saved.outbox")
+                    } else seed(db)
                     settings()
                     val b=book()
                     b.rows.forEach { b.validate(it); reveal(it) }
@@ -227,6 +280,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val db=writableDatabase
         db.beginTransaction()
         try {
+            db.delete("outbox",null,null)
             db.execSQL("UPDATE changes SET pending=0,version=?",arrayOf<Any>(version))
             db.execSQL("UPDATE syncState SET revision=?",arrayOf<Any>(version))
             db.setTransactionSuccessful()
@@ -240,6 +294,18 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.beginTransaction()
         try {
             db.execSQL("PRAGMA defer_foreign_keys=ON")
+            db.delete("outbox",null,null)
+            val previousIds=mutableMapOf<Long,String>()
+            db.rawQuery("SELECT local,uuid FROM object_ids",null).use { c->while(c.moveToNext()) previousIds[c.getLong(0)]=c.getString(1) }
+            db.delete("object_ids",null,null)
+            val incoming=json.getJSONArray("changes")
+            for(i in 0 until incoming.length()) {
+                val row=incoming.getJSONObject(i)
+                val local=row.getLong("recordId")
+                val uid=row.optString("uuid",previousIds[local]?:java.util.UUID.randomUUID().toString())
+                db.execSQL("INSERT INTO object_ids VALUES(?,?)",arrayOf<Any>(local,uid))
+                if(previousIds[local]!=uid) previousIds.remove(local)
+            }
             for((table,keys) in listOf("entries" to shared,"changes" to changeKeys)) {
                 db.delete(table,null,null)
                 val rows=json.getJSONArray(table)
@@ -248,11 +314,11 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                     val values=ContentValues()
                     keys.forEach { if(row.has(it)) values.put(it,row.getString(it)) }
                     if(table=="entries") {
-                        val prev=old[row.getLong("id")]?.takeIf { it.name==row.getString("name") && it.kind.name==row.getString("kind") }
+                        val prev=old[row.getLong("id")]?.takeIf { previousIds.containsKey(it.id) && it.kind.name==row.getString("kind") }
                         values.put("login",prev?.login.orEmpty()); values.put("secret",prev?.secret.orEmpty())
                     } else {
                         require(row.getString("ownerUserId")==owner)
-                        values.put("pending",0); values.put("version",version)
+                        values.put("pending",0); values.put("version",row.optLong("version",version))
                     }
                     db.insertOrThrow(table,null,values)
                 }

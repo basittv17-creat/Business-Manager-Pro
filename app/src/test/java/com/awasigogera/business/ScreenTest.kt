@@ -46,8 +46,15 @@ class ScreenTest {
     @Test fun defaultScreenIsLocked() {
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
         a=controller.get()
+        waitForData()
         try {
             assertNull(a.user)
+            assertTrue(views().any { it.text.toString()=="Sign Up" })
+            assertTrue(views().any { it.text.toString()=="Log In" })
+            click("Sign Up")
+            assertTrue(views().any { it.text.toString()=="Send verification code" })
+            a.forceChange(Identity("owner@example.test",true,Long.MAX_VALUE,true))
+            assertTrue(views().any { it.text.toString()=="Change Password" })
             assertEquals(View.GONE,a.navigation.visibility)
             assertTrue(views().none { it.text.toString()=="Today Sales" })
         } finally { controller.pause().stop().destroy() }
@@ -56,6 +63,7 @@ class ScreenTest {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
         val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()
         a=controller.get()
+        waitForData()
         try {
             waitForData()
             assertTrue(views().any { it.text.toString()=="Today Sales" })
@@ -93,6 +101,7 @@ class ScreenTest {
         RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
         val controller=Robolectric.buildActivity(LocalScreen::class.java).setup()
         a=controller.get()
+        waitForData()
         try {
             waitForData()
             click("Sale")
