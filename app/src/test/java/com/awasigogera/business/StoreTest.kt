@@ -71,6 +71,17 @@ class StoreTest {
         assertEquals(8,store.book().alerts(Stock,now,7).size)
         assertEquals(1,store.book().alerts(Stock,now,0).size)
     }
+    @Test fun syncRoundTrip() {
+        store.write(Entry(Stock,name="Software",secret="private",login="personal"))
+        val data=store.payload()
+        assertFalse(data.contains("private") || data.contains("personal") || data.contains("secret"))
+        store.synced(1)
+        store.receive(data,2)
+        assertEquals(2L to false,store.state())
+        assertEquals("private",store.reveal(store.book().rows.single()).secret)
+        assertThrows(Exception::class.java) { store.receive("{}",3) }
+        assertEquals(1,store.book().rows.size)
+    }
     @Test fun separateProfilesAndTombstones() {
         Store(context,vault,"one").use { first ->
             val id=first.write(Entry(Customer,name="One",address="A"))

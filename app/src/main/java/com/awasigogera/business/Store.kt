@@ -1,6 +1,7 @@
 package com.awasigogera.business
 
 import android.content.*
+import org.json.*
 import android.database.sqlite.*
 import android.security.keystore.*
 import android.util.Base64
@@ -200,5 +201,67 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                 } finally { db.endTransaction() }
             } finally { db.execSQL("DETACH DATABASE saved") }
         } finally { stage.delete() }
+    }
+    fun state()=readableDatabase.rawQuery("SELECT revision, EXISTS(SELECT 1 FROM changes WHERE pending=1) FROM syncState",null).use {
+        check(it.moveToFirst()); it.getLong(0) to (it.getInt(1)!=0)
+    }
+    private val shared=listOf("id","kind","name","phone","date","party","stock","bill","qty","cost","price","paid",
+        "start","expiry","method","ref","notes","vendor","created","updated","address")
+    private val changeKeys=listOf("recordId","ownerUserId","createdByUserId","updatedByUserId","assignedEmployeeId","deleted","updatedAt")
+    fun payload():String {
+        val result=JSONObject()
+        for((table,keys) in listOf("entries" to shared,"changes" to changeKeys)) {
+            val rows=JSONArray()
+            readableDatabase.rawQuery("SELECT "+keys.joinToString(",")+" FROM "+table,null).use { c->
+                while(c.moveToNext()) {
+                    val obj=JSONObject()
+                    keys.forEachIndexed { i,key-> if(!c.isNull(i)) obj.put(key,c.getString(i)) }
+                    rows.put(obj)
+                }
+            }
+            result.put(table,rows)
+        }
+        return result.toString()
+    }
+    fun synced(version:Long) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE changes SET pending=0,version=?",arrayOf<Any>(version))
+            db.execSQL("UPDATE syncState SET revision=?",arrayOf<Any>(version))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun receive(data:String,version:Long) {
+        val json=JSONObject(data)
+        val old=book()
+        if(state().second) backup(File(ctx.noBackupFilesDir,dbName(owner)+".before").outputStream())
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL("PRAGMA defer_foreign_keys=ON")
+            for((table,keys) in listOf("entries" to shared,"changes" to changeKeys)) {
+                db.delete(table,null,null)
+                val rows=json.getJSONArray(table)
+                for(i in 0 until rows.length()) {
+                    val row=rows.getJSONObject(i)
+                    val values=ContentValues()
+                    keys.forEach { if(row.has(it)) values.put(it,row.getString(it)) }
+                    if(table=="entries") {
+                        val prev=old[row.getLong("id")]?.takeIf { it.name==row.getString("name") && it.kind.name==row.getString("kind") }
+                        values.put("login",prev?.login.orEmpty()); values.put("secret",prev?.secret.orEmpty())
+                    } else {
+                        require(row.getString("ownerUserId")==owner)
+                        values.put("pending",0); values.put("version",version)
+                    }
+                    db.insertOrThrow(table,null,values)
+                }
+            }
+            db.execSQL("UPDATE syncState SET revision=?",arrayOf<Any>(version))
+            val updated=book()
+            updated.rows.forEach(updated::validate)
+            require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
 }
