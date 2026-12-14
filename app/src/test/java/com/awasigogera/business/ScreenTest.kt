@@ -21,6 +21,9 @@ class LocalEmployeeScreen:MainActivity() {
         val email="employee@example.test"
         enter(Identity(email,false,System.currentTimeMillis()+1800000L),email)
     }
+    override fun onResume() {
+        // This screen uses a local test identity; skip the production Worker revalidation.
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
