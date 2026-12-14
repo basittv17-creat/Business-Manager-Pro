@@ -115,4 +115,22 @@ class StoreTest {
         store.write(store.book()[id]!!,true)
         assertTrue(store.next()!!.isNull("data"))
     }
+    @Test fun v2MigrationPreservesBalancesAndEncryptedFields() {
+        val customer=store.write(Entry(Customer,name="Account"))
+        val sale=store.write(Entry(Sale,name="License",party=customer,price=900,paid=500,secret="local-only"))
+        store.writableDatabase.apply {
+            execSQL("DROP TABLE outbox")
+            execSQL("DROP TABLE object_ids")
+            version=2
+        }
+        store.close()
+        val b=store.book()
+        assertEquals(3,store.readableDatabase.version)
+        assertEquals(400L,b.due(b[sale]!!))
+        assertEquals("local-only",store.reveal(b[sale]!!).secret)
+        assertEquals(customer,store.next()!!.getLong("local"))
+        store.acknowledge(store.next()!!,1)
+        assertEquals(sale,store.next()!!.getLong("local"))
+        assertFalse(store.next().toString().contains("local-only"))
+    }
 }

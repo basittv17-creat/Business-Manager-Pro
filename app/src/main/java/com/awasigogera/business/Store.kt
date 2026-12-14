@@ -158,6 +158,12 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val db=writableDatabase
         db.beginTransaction()
         try {
+            if(!delete) {
+                require(e.name.length<=160 && e.phone.length<=60 && e.notes.length<=3000 &&
+                    e.ref.length<=150 && e.address.length<=500 && e.method.length<=80) {
+                    "Shorten the entry before saving"
+                }
+            }
             val old=book()
             val prev=old[e.id]
             if(e.id!=0L) require(prev?.kind==e.kind)

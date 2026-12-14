@@ -6,6 +6,17 @@ import java.util.*;
 
 public final class DocumentCheck {
     public static void main(String[] args) throws Exception {
+        java.net.URL endpoint = new java.net.URL("https://business-manager-pro-api.votingpostermaker.workers.dev/health");
+        javax.net.ssl.HttpsURLConnection http = (javax.net.ssl.HttpsURLConnection) endpoint.openConnection();
+        http.setInstanceFollowRedirects(false);
+        http.setConnectTimeout(15000);
+        http.setReadTimeout(15000);
+        try (Scanner scanner = new Scanner(http.getInputStream(),"UTF-8")) {
+            org.json.JSONObject health = new org.json.JSONObject(scanner.useDelimiter("\\A").next());
+            if (!health.getBoolean("ok") || !"1.0.0".equals(health.getString("version")) ||
+                !"business-manager-pro-api".equals(health.getString("service"))) throw new AssertionError("Unexpected API");
+            System.out.println("Android HTTPS to Worker 1.0.0 passed");
+        } finally { http.disconnect(); }
         android.graphics.Typeface.class.getMethod("loadPreinstalledSystemFontMap").invoke(null);
         List<String> lines = new ArrayList<>();
         for (int i=0; i<120; i++) lines.add("Entry "+i);
