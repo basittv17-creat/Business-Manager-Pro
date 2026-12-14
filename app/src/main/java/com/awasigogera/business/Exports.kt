@@ -86,11 +86,12 @@ fun MainActivity.output(title:String,entries:List<Entry>,type:String) {
         }
     }
 }
-private fun csv(value:String):String {
+internal fun csv(value:String):String {
     val prefix=if(value.trimStart().firstOrNull() in listOf('=','+','-','@') && value.toBigDecimalOrNull()==null) "'" else ""
     return "\""+prefix+value.replace("\"","\"\"")+"\""
 }
-private fun pdf(lines:List<String>,out:OutputStream) {
+internal fun pdf(lines:List<String>,out:OutputStream,ranges:Array<out PageRange> = arrayOf(PageRange.ALL_PAGES)):Array<PageRange> {
+    val written=mutableListOf<PageRange>()
     val doc=PdfDocument()
     try {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=12f }
@@ -102,21 +103,27 @@ private fun pdf(lines:List<String>,out:OutputStream) {
             do {
                 if(y>790f) {
                     page?.let { doc.finishPage(it) }
-                    page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,++count).create())
+                    val index=count++
+                    page=if(ranges.any { index in it.start..it.end }) {
+                        written.add(PageRange(index,index))
+                        doc.startPage(PdfDocument.PageInfo.Builder(595,842,count).create())
+                    } else null
                     paint.color=Color.rgb(245,220,140)
-                    page.canvas.drawRect(32f,30f,563f,65f,paint)
+                    page?.canvas?.drawRect(32f,30f,563f,65f,paint)
                     paint.color=Color.BLACK
-                    page.canvas.drawText("Business Manager Pro     /     $count",44f,52f,paint)
+                    page?.canvas?.drawText("Business Manager Pro     /     $count",44f,52f,paint)
                     y=90f
                 }
                 val n=paint.breakText(rest,true,505f,null).coerceAtLeast(1)
-                page!!.canvas.drawText(rest.take(n),44f,y,paint)
+                page?.canvas?.drawText(rest.take(n),44f,y,paint)
                 rest=rest.drop(n)
                 y+=17f
             } while(rest.isNotEmpty())
         }
         page?.let { doc.finishPage(it) }
+        require(written.isNotEmpty())
         doc.writeTo(out)
+        return written.toTypedArray()
     } finally { doc.close() }
 }
 private class ReportPrint(val lines:List<String>):PrintDocumentAdapter() {
@@ -127,8 +134,8 @@ private class ReportPrint(val lines:List<String>):PrintDocumentAdapter() {
     override fun onWrite(pages:Array<out PageRange>,fd:ParcelFileDescriptor,signal:CancellationSignal,callback:WriteResultCallback) {
         Thread {
             try {
-                FileOutputStream(fd.fileDescriptor).use { pdf(lines,it) }
-                if(signal.isCanceled) callback.onWriteCancelled() else callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                val printed=ParcelFileDescriptor.AutoCloseOutputStream(fd).use { pdf(lines,it,pages) }
+                if(signal.isCanceled) callback.onWriteCancelled() else callback.onWriteFinished(printed)
             } catch(_:Exception) { callback.onWriteFailed("Unable to print") }
         }.start()
     }

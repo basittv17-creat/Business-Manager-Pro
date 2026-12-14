@@ -110,6 +110,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault()):SQ
     fun backup(out:OutputStream) {
         writableDatabase
         close()
+        require(file.length()<32L*1024*1024-128) { "Database exceeds backup limit" }
         val bytes=ByteArrayOutputStream()
         DataOutputStream(bytes).use {
             it.writeUTF("Business Manager Pro 1.0.0")

@@ -69,4 +69,42 @@ class ScreenTest {
             assertTrue(views().any { it.text.toString().contains("Google Drive") && !it.isEnabled })
         } finally { controller.pause().stop().destroy() }
     }
+    @Test fun stockSaleAndVendorLedger() {
+        RuntimeEnvironment.getApplication().deleteDatabase("ledger.db")
+        val controller=Robolectric.buildActivity(MainActivity::class.java).setup()
+        a=controller.get()
+        try {
+            waitForData()
+            click("Sale")
+            click("From Stock")
+            click("+ New Customer")
+            input("Name *","Client")
+            click("Save Customer")
+            click("+ New Stock")
+            click("+ New Vendor")
+            input("Name *","Supplier")
+            click("Save Vendor")
+            input("App / Software *","Office")
+            input("Unit Cost *","25")
+            input("Suggested Sale Price","45")
+            input("Paid at entry","10")
+            click("Save Stock")
+            click("Save Sale")
+            val item=a.book.of(Kind.Stock).single()
+            assertEquals(0,a.book.left(item))
+            assertEquals(1500L,a.book.due(item))
+            assertEquals(4500L,a.book.due(a.book.of(Kind.Sale).single()))
+            click("Receive payment")
+            click("Save Receipt")
+            assertEquals(0L,a.book.due(a.book.of(Kind.Sale).single()))
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun documentPagesAndCsv() {
+        val output=java.io.ByteArrayOutputStream()
+        val selected=android.print.PageRange(1,1)
+        val pages=pdf(List(120) { "Entry $it" },output,arrayOf(selected))
+        assertEquals(listOf(selected),pages.toList())
+        assertEquals("\"'=1+1\"",csv("=1+1"))
+        assertEquals("\"a\"\"b\"",csv("a\"b"))
+    }
 }
