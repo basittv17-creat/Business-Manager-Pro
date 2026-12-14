@@ -618,3 +618,16 @@ Admin panel میں:
 - This email is the intended initial Admin identity for Business Manager Pro. It is not proof of mailbox ownership by itself; verify ownership through the app's approved onboarding/verification process before granting Admin role.
 - Do not ask for or store the Gmail account password. The Admin must create a separate Business Manager Pro app password during secure sign-up/onboarding.
 - The Admin account has NOT yet been created or activated. The owner-confirmed email must be used only by the one-time protected bootstrap after the user has completed signup and the bootstrap secret is securely configured. No Admin credentials or bootstrap secret may be committed to GitHub.
+
+
+### 27.10 Owner-selected temporary Admin app password — 2026-12-14
+
+- The owner has explicitly selected a temporary initial password for the Business Manager Pro Admin login and supplied it in the ChatGPT conversation. This is an **app-specific Admin password**, not the Gmail account password.
+- Admin email remains: `basittv01@gmail.com`.
+- Security rule: do NOT copy the plaintext password into this repository, this master command, README, source code, Worker variables, D1 rows, logs, screenshots, CI configuration, or any GitHub commit. Do not echo it in tool output or final reports.
+- During the secure one-time Admin bootstrap, accept the owner-selected temporary password only through a private, approved runtime secret/input mechanism that does not expose it in repository content, command history, logs, or public tool output. If the available environment has no safe private input mechanism, stop at this step and ask the owner to set the password directly through the secure Admin setup screen; do not invent a substitute or claim it was configured.
+- The backend must immediately derive and store only a salted password hash using the approved password KDF. The plaintext must not be persisted or retrievable after the bootstrap request.
+- Require the Admin to change this temporary password on first successful login. Implement an authenticated change-password screen/API with current-password verification, strong password validation, session rotation/revocation, and confirmation. Do not permit continued Admin access until the initial password change succeeds.
+- Do not create or activate the Admin account until mailbox ownership verification and the protected one-time bootstrap are complete. The supplied email address alone is not proof of mailbox ownership.
+- The owner must receive the safe steps to sign in and change the temporary password, but never receive or expose stored password hashes, tokens, or bootstrap secrets.
+- This requirement supersedes any earlier assumption that the Admin must invent a new password during onboarding; the owner-selected temporary password is preferred if and only if it can be handled through the secure runtime flow above.
