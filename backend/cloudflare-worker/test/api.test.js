@@ -3,7 +3,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import api from '../src/index.js'
 import {DB,sqlite} from './database.js'
-import {googleToken,googleClient} from './google.js'
 if(process.env.D1_TEST){
   const {Miniflare}=await import('miniflare')
   const mf=new Miniflare({modules:true,script:readFileSync('src/index.js','utf8'),compatibilityDate:'2025-12-01',d1Databases:['DB']})
@@ -18,33 +17,27 @@ if(process.env.D1_TEST){
 const email='owner@gmail.com',a='a@gmail.com',b='b@gmail.com'
 const proof=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
 const old=proof(),newProof=proof()
-const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof(),GOOGLE_CLIENT_ID:googleClient}
+const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof()}
+const setupCode=proof().slice(0,32)
+const setupDigest=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("bmp-admin-setup:v1:"+email+":"+setupCode))).toString("hex")
+await DB.prepare("INSERT INTO challenges VALUES(?,'bootstrap',?,?)").bind(email,setupDigest,Date.now()+3600000).run()
 async function call(path,data,token,expected=200){
   const body=JSON.stringify(data)
   const resp=await api.fetch(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),Authorization:'Bearer '+token,'cf-connecting-ip':crypto.randomUUID()},body}),env)
   assert.equal(resp.status,expected,path)
   return resp.json()
 }
-async function signup(addr,purpose='signup'){
-  const googleProof=await googleToken(addr)
-  const path=purpose==='bootstrap'?'/admin/bootstrap':'/auth/signup'
-  const result=await call(path,{email:addr,googleToken:googleProof,name:'User',proof:old})
-  assert.equal(result.pending,purpose!=='bootstrap')
+let admin,user,companyCode
+async function signup(addr,code=companyCode,expected=200){
+  return call('/auth/signup',{email:addr,accessCode:code,name:'User',proof:old},null,expected)
 }
-let admin,user
-test('verified bootstrap, password gate, change and revocation',async()=>{
-  const valid=await googleToken(email)
-  for(const invalid of [
-    valid.slice(0,valid.lastIndexOf('.')+1)+'abcd',
-    await googleToken(email,{aud:'wrong'}),
-    await googleToken(email,{email_verified:false}),
-    await googleToken(email,{exp:1}),
-    await googleToken(a)
-  ])await call('/admin/bootstrap',{email,proof:old,name:'Owner',googleToken:invalid},null,401)
-  await call('/admin/bootstrap',{email:a,proof:old,name:'Employee',googleToken:await googleToken(a)},null,403)
+test('mailbox bootstrap, password gate, change and revocation',async()=>{
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:proof().slice(0,32)},null,401)
+  await call('/admin/bootstrap',{email:a,proof:old,name:'Employee',accessCode:setupCode},null,403)
   assert.equal((await DB.prepare('select count(*) n from users').bind().first()).n,0)
-  await call('/admin/bootstrap',{email,proof:old,name:'Owner',googleToken:valid})
-  await call('/auth/reset',{email,proof:newProof,googleToken:await googleToken(email)},null,401)
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:setupCode})
+  await call('/admin/bootstrap',{email,proof:old,name:'Owner',accessCode:setupCode},null,401)
+  await call('/auth/reset',{email,proof:newProof},null,401)
   const s=await call('/admin/login',{email,proof:old})
   assert.equal(s.change,true)
   assert.equal((await call('/me',{},s.token)).change,true)
@@ -58,14 +51,20 @@ test('verified bootstrap, password gate, change and revocation',async()=>{
   assert.equal(admin.change,false)
   assert.ok(!JSON.stringify(await DB.prepare('select * from users').bind().all()).includes(old))
 })
-test('pending, invite, approval and employee isolation',async()=>{
+test('automatic private enrollment and employee isolation',async()=>{
+  await signup(a,proof().slice(0,32),401)
+  companyCode=(await call('/owner/enrollment',{},admin.token)).code
+  assert.match(companyCode,/^[0-9a-f]{32}$/)
+  await signup(email,companyCode,403)
   await signup(a)
-  await call('/auth/login',{email:a,proof:old},null,401)
-  await call('/owner/status',{email:a,status:'ACTIVE'},admin.token)
+  await call('/auth/login',{email:a,proof:old})
+  const previousCode=companyCode
+  companyCode=(await call('/owner/enrollment',{},admin.token)).code
+  await signup(b,previousCode,401)
   await signup(b)
-  await call('/owner/status',{email:b,status:'ACTIVE'},admin.token)
   await call('/auth/login',{email:b,proof:old})
   user=await call('/auth/login',{email:a,proof:old})
+  await call('/owner/enrollment',{},user.token,403)
   await call('/admin/overview',{},user.token,403)
   await call('/sync/pull',{owner:b},user.token,403)
   await call('/sync/push',{owner:b},user.token,403)
@@ -96,19 +95,22 @@ test('idempotent record writes, validation, conflict and audit',async()=>{
   const review=await call('/admin/records',{employee:a,kind:'Customer',search:'changed',from:'2026-12-14'},admin.token)
   assert.equal(review.rows.length,1)
   assert.equal(review.rows[0].name,'Changed')
+  assert.equal(review.rows[0].sale_count,1)
+  const saleReview=await call('/admin/records',{employee:a,kind:'Sale',search:'changed'},admin.token)
+  assert.equal(saleReview.rows.length,1)
+  assert.equal(saleReview.rows[0].customer_name,'Changed')
   assert.deepEqual((await call('/admin/records',{employee:a,to:'2026-12-13'},admin.token)).rows,[])
   assert.ok((await call('/admin/overview',{},admin.token)).employees.find(r=>r.email===a).last_sync>0)
   const audit=await DB.prepare("select target_type from audit_logs where action='review-records'").bind().all()
-  assert.equal(audit.results.length,2)
+  assert.equal(audit.results.length,3)
   assert.ok(audit.results.every(r=>r.target_type==='employee'))
   await assert.rejects(async()=>DB.prepare('delete from audit_logs').bind().run())
   await call('/owner/status',{email:b,status:'DISABLED'},user.token,403)
 })
-test('reset, disable, logout and rate limits',async()=>{
-  const token=await googleToken(b)
-  await call('/auth/reset',{email:b,googleToken:await googleToken(b,{sub:'wrong'}),proof:newProof},null,401)
-  await call('/auth/reset',{email:b,googleToken:token,proof:newProof})
-  await call('/auth/reset',{email:b,googleToken:token,proof:old},null,409)
+test('password change, disable, logout and rate limits',async()=>{
+  const staff=await call('/auth/login',{email:b,proof:old})
+  await call('/auth/change',{current:old,proof:newProof},staff.token)
+  await call('/me',{},staff.token,401)
   await call('/auth/login',{email:b,proof:newProof})
   await call('/owner/status',{email:a,status:'DISABLED'},admin.token)
   await call('/me',{},user.token,401)

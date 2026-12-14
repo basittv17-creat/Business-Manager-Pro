@@ -44,12 +44,6 @@ fun MainActivity.settings() {
         }
         btn("Recover data from before last restore") { restore { store.previous() } }
         btn("Export / Share records") { go { listing(null) } }
-        if(user?.email==owner) {
-            label("Google backup",20)
-            label("Authorize your own Gmail to save a snapshot. The Cloudflare sync status does not include Google backups.")
-            btn("Save my records to Google Sheets") { authorizeExport(true) }
-            btn("Save my records to Google Drive") { authorizeExport(false) }
-        }
     }
 }
 

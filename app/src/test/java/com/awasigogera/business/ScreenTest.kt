@@ -53,8 +53,8 @@ class ScreenTest {
             assertTrue(views().any { it.text.toString()=="Log In" })
             assertTrue(views().any { it.contentDescription=="More" })
             click("Sign Up")
-            assertTrue(views().any { it.text.toString()=="Verify with Google" })
-            assertTrue(views().none { it.contentDescription=="Email verification code *" })
+            assertTrue(views().any { it.contentDescription=="Company registration code *" })
+            assertTrue(views().none { it.text.toString()=="Verify with Google" })
             a.forceChange(Identity("owner@example.test",true,Long.MAX_VALUE,true))
             assertTrue(views().any { it.text.toString()=="Change Password" })
             assertEquals(View.GONE,a.navigation.visibility)
@@ -113,8 +113,8 @@ class ScreenTest {
             a.user=Identity("employee@example.test",false,System.currentTimeMillis()+60000)
             a.owner="employee@example.test"
             a.root { a.settings() }
-            assertTrue(views().any { it.text.toString().contains("Google Drive") })
-            assertTrue(views().any { it.text.toString().contains("Google Sheets") })
+            assertTrue(views().none { it.text.toString().contains("Google Drive") })
+            assertTrue(views().none { it.text.toString().contains("Google Sheets") })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

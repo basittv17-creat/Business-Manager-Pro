@@ -58,7 +58,9 @@ private fun MainActivity.employeeRecords(email:String) {
             for(i in 0 until rows.length()) {
                 val row=rows.getJSONObject(i)
                 val label=listOf("kind","name","date").map { row.optString(it) }.filter { it.isNotBlank() }.joinToString(" • ")
-                result.btn(label) { go { recordDetail(row) } }
+                val context=if(row.has("sale_count")) " • Recorded sales: "+row.getInt("sale_count") else
+                    row.optString("customer_name").let { if(it.isBlank()) "" else " • Customer: "+it }
+                result.btn(label+context) { go { recordDetail(row) } }
             }
             if(offset>0) result.btn("Previous page") { load(offset-50) }
             if(page.getBoolean("more")) result.btn("Next page") { load(offset+50) }
@@ -73,7 +75,9 @@ private fun MainActivity.recordDetail(row:JSONObject) {
         "date" to "Date","qty" to "Quantity","price" to "Price","cost" to "Cost","paid" to "Initially paid",
         "party" to "Account ID","vendor" to "Vendor ID","stock" to "Stock ID","bill" to "Ledger record ID",
         "method" to "Payment method","ref" to "Reference","start" to "Activation","expiry" to "Expiry",
-        "notes" to "Notes","currency" to "Currency","days" to "Expiry alert days")
+        "notes" to "Notes","currency" to "Currency","days" to "Expiry alert days",
+        "customer_name" to "Customer name","customer_phone" to "Customer phone","customer_address" to "Customer address",
+        "sale_count" to "Recorded sales for this customer")
     body.label(row.getString("kind"),24)
     for((key,label) in fields) {
         val value=row.optString(key)
@@ -89,7 +93,17 @@ fun MainActivity.employeeAccessSetup() {
     work({ cloud.members() }) { employees->
         go {
             body.label("Employee access setup",24)
-            body.label("Owner controls for approving, enabling or disabling accounts.")
+            body.label("New employees register automatically with a company code. You can disable access if needed.")
+            body.btn("Generate / rotate company code",true) {
+                confirm("Create a new private registration code valid for 30 days? Existing accounts stay active; the previous code stops working.") {
+                    work({ cloud.newEnrollmentCode() }) { result->
+                        val code=result.getString("code")
+                        android.app.AlertDialog.Builder(this@employeeAccessSetup).setTitle("Private company code")
+                            .setMessage(code+"\n\nShare privately with your employees only. No individual approval is required. This code is shown once.")
+                            .setPositiveButton("Close",null).show()
+                    }
+                }
+            }
             for(employee in employees) body.box(card=true).apply {
                 val email=employee.getString("email")
                 val status=employee.getString("status")

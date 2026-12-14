@@ -32,7 +32,7 @@ fun MainActivity.loginPage() {
         }
         box(card=true).apply {
             label("Welcome",26)
-            label("Private workspace • Employees need approval. Authorized Admins can review synchronized business records.")
+            label("Private workspace • Employees join with a company code. Authorized Admins can review synchronized business records.")
             btn("Sign Up",true) { go { auth("signup") } }
             btn("Log In") { go { auth("login") } }
         }
@@ -50,7 +50,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
     val admin=mode=="admin"
     val login=admin||mode=="login"
     val change=mode=="change"
-    val verify=!change && !login
+    val enrollment=!change && !login
     val setup=mode=="bootstrap"
     with(body) {
         if(mode=="login"||mode=="signup"||mode=="admin") box(true).apply {
@@ -64,49 +64,31 @@ private fun MainActivity.auth(mode:String,address:String="") {
             "signup"->"Sign Up"
             "bootstrap"->"One-time Admin Setup"
             "change"->"Change Password"
-            "reset"->"Reset Password"
             else->"Employee Login"
         },24)
         label("Use your Business Manager Pro password. Never enter a Gmail password.")
         val email=field("Email *",address,33).apply { isEnabled=!change }
         fun normalized()=email.text.toString().trim().lowercase()
         val name=if(setup||mode=="signup")field("Display name *") else null
-        var googleToken:String?=null
-        if(mode=="signup")label("Your authorized Admin can view synchronized business records, including customer names, phone numbers and addresses.")
-        if(verify)btn("Verify with Google") {
-            val e=normalized()
-            if(!e.endsWith("@gmail.com")||!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) toast("Enter your Gmail address")
-            else work({ cloud.googleClientId() }) { clientId->
-                val options=com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                    com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                    .requestEmail().requestIdToken(clientId).setAccountName(e).build()
-                val client=com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this@auth,options)
-                client.signOut().addOnCompleteListener(this@auth) {
-                    googleVerification={ token->googleToken=token; toast("Google verification received") }
-                    try { startActivityForResult(client.signInIntent,53) }
-                    catch(_:android.content.ActivityNotFoundException) {
-                        googleVerification=null
-                        toast("Google verification unavailable")
-                    }
-                }
-            }
-        }
+        if(mode=="signup")label("Your authorized Admin can view synchronized business records, including customer names, phone numbers and addresses. Your email is an app login identifier, not a verified Google account.")
+        val access=if(enrollment)field(if(setup) "Private Admin verification code *" else "Company registration code *","",129).apply { protect() } else null
+        if(setup)label("Enter the one-time code delivered privately to the owner's approved mailbox.")
+        else if(enrollment)label("Use the company code provided by your employer. No separate approval is needed.")
         val current=if(change)field("Current app password *","",129).apply { protect() } else null
         if(!login && !setup)label("Use 15–128 characters with at least 7 different characters.")
         val pass=field(if(setup) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply { protect() }
         val repeat=if(!login)field("Confirm app password *","",129).apply { protect() } else null
-        btn(when {login->"Log In";setup->"Verify and set up";change->"Change password";else->"Verify and submit"},true) {
+        btn(when {login->"Log In";setup->"Verify and set up";change->"Change password";else->"Create account"},true) {
             val e=normalized()
             val display=name?.text?.toString()?.trim().orEmpty()
-            val verification=googleToken
-            var pendingApproval=false
+            val code=access?.text?.toString()?.trim()?.lowercase().orEmpty()
             val input=pass.secretChars()
             val other=repeat?.secretChars()
             val prev=current?.secretChars()
             val error=when{
                 !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()->"Check email"
                 name!=null && display.length !in 2..100->"Check name"
-                verify && verification==null->"Verify your Google account"
+                enrollment && !code.matches(Regex("[0-9a-f]{32}"))->"Enter your private registration code"
                 input.isEmpty() || input.size>128->"Check app password"
                 !login && !setup && !strong(input)->"Choose a stronger password"
                 setup && input.size<10->"Temporary password needs at least 10 characters"
@@ -116,13 +98,13 @@ private fun MainActivity.auth(mode:String,address:String="") {
             }
             other?.fill(' ')
             if(error!=null) { input.fill(' ');prev?.fill(' ');toast(error);return@btn }
-            listOfNotNull(pass,repeat,current).forEach { it.text.clear() }
+            listOfNotNull(pass,repeat,current,access).forEach { it.text.clear() }
             work({
                 try {
                     when {
                         login->cloud.login(e,input,admin)
                         change->{cloud.changePassword(e,requireNotNull(prev),input);null}
-                        else->{pendingApproval=cloud.register(e,display,requireNotNull(verification),input,mode);null}
+                        else->{cloud.register(e,display,code,input,mode);null}
                     }
                 } finally {input.fill(' ');prev?.fill(' ')}
             }) { identity->
@@ -131,13 +113,12 @@ private fun MainActivity.auth(mode:String,address:String="") {
                     identity!=null->enter(identity,e)
                     else->{
                         locked()
-                        toast(when {change->"Password changed. Sign in again.";setup->"Use Admin Login and change your temporary password.";mode=="signup"->if(pendingApproval) "Account pending owner approval." else "Account ready. Log in to your workspace.";else->"Sign in with your updated password."})
+                        toast(when {change->"Password changed. Sign in again.";setup->"Use Admin Login and change your temporary password.";mode=="signup"->"Account ready. Log in to your workspace.";else->"Sign in with your updated password."})
                         if(setup) go { auth("admin",e) }
                     }
                 }
             }
         }
-        if(login) btn("Forgot password?") { go { auth("reset") } }
         if(admin)btn("First Admin setup") { go { auth("bootstrap") } }
         if(change)btn("Logout") { signOut() }
     }
@@ -160,7 +141,7 @@ fun MainActivity.language() {
 }
 fun MainActivity.privacy() {
     body.label("Privacy Policy",24)
-    body.label("Your email is verified to manage access. Business contacts, addresses, financial entries and account activity are stored locally and synchronized with the business Cloudflare Worker and D1 database. Employees can manage their own workspace. Authorized administrators can read synchronized employee business records, including names, phone numbers, addresses and financial entries. Private Google files and email stay with their owners. Audit entries are retained for business security. Ask the owner to deactivate access or review retention. Device logout locks local data without deleting it. License credentials stay on the device. Do not enter passwords in notes. No monitoring of personal email, contacts or location.")
+    body.label("Your email identifies your private app account. Employee registration uses a company code; employee mailbox ownership is not independently verified. Business contacts, addresses, financial entries and account activity are stored locally and synchronized with the business Cloudflare Worker and D1 database. Employees can manage their own workspace. Authorized administrators can read synchronized employee business records, including names, phone numbers, addresses and financial entries. The app does not access Google accounts, private email or personal files. Audit entries are retained for business security. Ask the owner to deactivate access or review retention. Device logout locks local data without deleting it. License credentials stay on the device. Do not enter passwords in notes. No monitoring of personal email, contacts or location.")
 }
 fun MainActivity.about() {
     body.label("Business Manager Pro",24)

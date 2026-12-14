@@ -23,48 +23,10 @@ async function derive(proof,salt){
   const key=await crypto.subtle.importKey("raw",enc.encode(credential(proof)),"PBKDF2",false,["deriveBits"])
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
-let googleKeys
-function googleAudience(env){
-  const audience=env.GOOGLE_CLIENT_ID
-  check(typeof audience==="string"&&/^[a-z0-9-]+\.apps\.googleusercontent\.com$/i.test(audience),503)
-  return audience
-}
-function base64url(part){
-  check(/^[A-Za-z0-9_-]+$/.test(part),401)
-  try{return Uint8Array.from(atob(part.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0))}
-  catch{throw new Fault(401)}
-}
-function jwtPart(part){
-  try{return JSON.parse(new TextDecoder().decode(base64url(part)))}
-  catch{throw new Fault(401)}
-}
-async function verifiedGoogle(token,email,env,now){
-  const audience=googleAudience(env)
-  const parts=text(token,8192).split(".")
-  check(parts.length===3,401)
-  const header=jwtPart(parts[0]), claims=jwtPart(parts[1])
-  check(header?.alg==="RS256"&&typeof header.kid==="string",401)
-  const seconds=Math.floor(now/1000)
-  check(claims?.aud===audience&&["accounts.google.com","https://accounts.google.com"].includes(claims.iss)&&
-    claims.email_verified===true&&typeof claims.email==="string"&&claims.email.toLowerCase()===email&&email.endsWith("@gmail.com")&&
-    typeof claims.sub==="string"&&claims.sub.length>0&&claims.sub.length<=255&&
-    Number.isSafeInteger(claims.exp)&&claims.exp>seconds&&Number.isSafeInteger(claims.iat)&&claims.iat>=seconds-600&&claims.iat<=seconds+30,401)
-  if(!googleKeys||googleKeys.expires<=now){
-    const response=await fetch("https://www.googleapis.com/oauth2/v3/certs",{redirect:"error",signal:AbortSignal.timeout(5000)})
-    check(response.ok,503)
-    const {keys}=await response.json()
-    check(Array.isArray(keys),503)
-    const age=Number(/max-age=(\d+)/i.exec(response.headers.get("cache-control")||"")?.[1]||60)
-    googleKeys={keys,expires:now+Math.min(age,3600)*1000}
-  }
-  const jwk=googleKeys.keys.find(key=>key.kid===header.kid&&key.kty==="RSA"&&key.alg==="RS256"&&key.use==="sig")
-  check(jwk,401)
-  const algorithm={name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"}
-  const key=await crypto.subtle.importKey("jwk",jwk,algorithm,false,["verify"])
-  const signedClaims=parts.slice(0,2).join(".")
-  check(await crypto.subtle.verify(algorithm,key,base64url(parts[2]),enc.encode(signedClaims)),401)
-  return {subject:claims.sub,hash:await hash(signedClaims),expires:claims.exp*1000}
-}
+const validAccount=u=>u&&u.status==="ACTIVE"&&(u.verified_at||(u.role==="EMPLOYEE"&&u.auth_provider==="private-enrollment"))
+const setupHash=(email,code)=>hash("bmp-admin-setup:v1:"+email+":"+code)
+const enrollmentHash=code=>hash("bmp-enrollment:v1:"+org+":"+code)
+function accessCode(value){check(typeof value==="string"&&/^[0-9a-f]{32}$/.test(value),401);return value}
 const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
 const kinds=["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt"]
 function reviewRecord(payload){
@@ -104,11 +66,11 @@ async function route(req,env){
     check(row.hits<=max,429)
     if(crypto.getRandomValues(new Uint8Array(1))[0]<4)await q("DELETE FROM throttle WHERE bucket IN(SELECT bucket FROM throttle WHERE until_ms<? LIMIT 100)",now).run()
   }
-  if(path==="/auth/config"){
-    return {googleClientId:googleAudience(env)}
-  }
-  const publicPaths=["/auth/signup","/admin/bootstrap","/auth/reset","/auth/login","/admin/login"]
   const root=env.ADMIN_EMAIL?.toLowerCase()
+  if(path==="/auth/config"){
+    return {method:"private-password",configured:!!root&&env.BOOTSTRAP_SECRET?.length>=32}
+  }
+  const publicPaths=["/auth/signup","/admin/bootstrap","/auth/login","/admin/login"]
   if(publicPaths.includes(path)){
     await limit("ip:"+(req.headers.get("cf-connecting-ip")||"local"),60)
     const email=address(b.email)
@@ -116,36 +78,39 @@ async function route(req,env){
     const u=await account(email)
     if(path.endsWith("/login")){
       const actual=await derive(b.proof,u?.password_salt||random())
-      check(equal(actual,u?.password_hash)&&u.status==="ACTIVE"&&u.verified_at&&
+      check(validAccount(u)&&equal(actual,u.password_hash)&&
         (u.role==="ADMIN")===(path==="/admin/login"),401)
       return issue(u)
     }
-    const purpose=path==="/admin/bootstrap"?"bootstrap":path==="/auth/reset"?"reset":"signup"
-    check(root&&(purpose!=="bootstrap"||env.BOOTSTRAP_SECRET?.length>=32),503)
-    const admin=purpose==="bootstrap"
-    const name=purpose==="reset"?null:text(b.name,100,2).trim()
-    if(purpose!=="reset")check(name.length>=2)
+    check(root&&env.BOOTSTRAP_SECRET?.length>=32,503)
+    const admin=path==="/admin/bootstrap"
+    check((email===root)===admin,403)
+    const name=text(b.name,100,2).trim()
+    check(name.length>=2)
     credential(b.proof)
-    const google=await verifiedGoogle(b.googleToken,email,env,now)
-    if(purpose!=="reset")check((email===root)===admin,403)
-    if(purpose==="reset")check(u?.verified_at&&u.status==="ACTIVE"&&!u.must_change&&(!u.google_subject||u.google_subject===google.subject),401)
-    else check(!u,409)
-    const consumed=q("INSERT INTO google_verifications(token_hash,expires) VALUES(?,?)",google.hash,google.expires)
-    const cleanup=q("DELETE FROM google_verifications WHERE expires<=?",now)
-    const salt=random(),digest=await derive(b.proof,salt)
-    if(purpose==="reset"){
-      await updatePassword(u,digest,salt,"reset",google.subject,[consumed,cleanup])
+    const code=accessCode(b.accessCode)
+    const purpose=admin?"bootstrap":"enrollment"
+    const digestCode=admin?await setupHash(email,code):await enrollmentHash(code)
+    const challenge=await one("SELECT proof,expires FROM challenges WHERE email=? AND purpose=?",root,purpose)
+    check(challenge?.expires>now&&equal(challenge.proof,digestCode),401)
+    if(u){
+      // Existing pending accounts may join automatically only with their original password and a valid company code.
+      check(!admin&&u.role==="EMPLOYEE"&&u.status==="PENDING"&&
+        equal(await derive(b.proof,u.password_salt),u.password_hash),409)
+      await atomic(q("UPDATE users SET status='ACTIVE',auth_provider='private-enrollment',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='PENDING' AND EXISTS(SELECT 1 FROM challenges WHERE email=? AND purpose='enrollment' AND proof=? AND expires>?)",u.id,root,digestCode,now),guard(),audit(u.id,"enrollment","user",u.id))
       return {ok:true}
     }
-    const invited=!admin&&await one("SELECT id FROM invitations WHERE organization_id=? AND email=? AND status='PENDING' AND expires_at>? LIMIT 1",org,email,new Date().toISOString())
-    const uid=uuid()
-    await atomic(consumed,cleanup,q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,role,status,verified_at,must_change,google_subject) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      uid,org,email,name,digest,salt,admin?"ADMIN":"EMPLOYEE",admin||invited?"ACTIVE":"PENDING",now,admin?1:0,google.subject),
-      q("UPDATE invitations SET status='USED' WHERE organization_id=? AND email=? AND status='PENDING'",org,email),audit(uid,purpose,"user",uid))
-    return {ok:true,pending:!admin&&!invited}
+    const salt=random(),digest=await derive(b.proof,salt),uid=uuid()
+    const verify=admin
+      ?[q("DELETE FROM challenges WHERE email=? AND purpose='bootstrap' AND proof=? AND expires>?",root,digestCode,now),guard()]
+      :[q("INSERT INTO assertions(n) SELECT CASE WHEN EXISTS(SELECT 1 FROM challenges WHERE email=? AND purpose='enrollment' AND proof=? AND expires>?) THEN 1 ELSE 0 END",root,digestCode,now)]
+    await atomic(...verify,q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,verified_at,must_change) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      uid,org,email,name,digest,salt,admin?"mailbox-bootstrap":"private-enrollment",admin?"ADMIN":"EMPLOYEE","ACTIVE",admin?now:null,admin?1:0),
+      audit(uid,admin?"bootstrap":"signup","user",uid))
+    return {ok:true}
   }
-  async function updatePassword(u,digest,salt,action,subject=null,first=[]){
-    await atomic(...first,q("UPDATE users SET password_hash=?,password_salt=?,google_subject=coalesce(google_subject,?),must_change=0,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND generation=? AND status='ACTIVE'",digest,salt,subject,u.id,org,u.generation),guard(),
+  async function updatePassword(u,digest,salt,action){
+    await atomic(q("UPDATE users SET password_hash=?,password_salt=?,must_change=0,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND generation=? AND status='ACTIVE'",digest,salt,u.id,org,u.generation),guard(),
       q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",u.id),audit(u.id,action,"user",u.id))
   }
   async function issue(u,previous){
@@ -159,7 +124,7 @@ async function route(req,env){
   if(rotating)await limit("refresh:"+(req.headers.get("cf-connecting-ip")||"local"),150)
   const key=rotating?b.refresh:req.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
   check(typeof key==="string"&&key.length===64,401)
-  const u=await one("SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=? AND u.status='ACTIVE' AND u.verified_at IS NOT NULL AND s.revoked_at IS NULL AND s.generation=u.generation AND "+
+  const u=await one("SELECT u.*,s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.organization_id=? AND u.status='ACTIVE' AND (u.verified_at IS NOT NULL OR (u.role='EMPLOYEE' AND u.auth_provider='private-enrollment')) AND s.revoked_at IS NULL AND s.generation=u.generation AND "+
       (rotating?"s.refresh_hash=? AND s.refresh_until>?":"s.token_hash=? AND s.expires_at>?"),org,await hash(key),rotating?now:new Date(now).toISOString())
   check(u,401)
   if(rotating)return issue(u,u.sid)
@@ -186,25 +151,40 @@ async function route(req,env){
   }
   if(path==="/admin/records"){
     const employee=await account(address(b.employee))
-    check(employee?.role==="EMPLOYEE"&&employee.verified_at,403)
+    check(employee?.role==="EMPLOYEE"&&(employee.verified_at||employee.auth_provider==="private-enrollment"),403)
     const kind=b.kind??""
     check(["","Settings",...kinds].includes(kind))
     const search=text(b.search??"",120,0).toLowerCase()
     const from=b.from??"",to=b.to??""
     for(const date of [from,to])check(typeof date==="string"&&(date===""||/^\d{4}-\d\d-\d\d$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date))
     check(!from||!to||from<=to)
-    const rows=await all(`SELECT payload FROM records WHERE org=? AND owner=? AND deleted=0
-      AND (?='' OR kind=?)
-      AND (?='' OR instr(lower(coalesce(json_extract(payload,'$.name'),'')||' '||coalesce(json_extract(payload,'$.phone'),'')||' '||
-        coalesce(json_extract(payload,'$.address'),'')||' '||coalesce(json_extract(payload,'$.ref'),'')||' '||local_id),?)>0)
-      AND (?='' OR json_extract(payload,'$.date')>=?) AND (?='' OR json_extract(payload,'$.date')<=?)
-      ORDER BY local_id DESC LIMIT 51 OFFSET ?`,org,employee.id,kind,kind,search,search,from,from,to,to,offset)
+    const rows=await all(`SELECT r.payload,c.payload customer,
+      CASE WHEN r.kind='Customer' THEN (SELECT count(*) FROM records s WHERE s.org=r.org AND s.owner=r.owner AND s.kind='Sale' AND s.deleted=0 AND json_extract(s.payload,'$.party')=CAST(r.local_id AS TEXT)) ELSE NULL END sale_count
+      FROM records r LEFT JOIN records c ON c.org=r.org AND c.owner=r.owner AND c.kind='Customer' AND c.deleted=0 AND r.kind='Sale' AND c.local_id=CAST(json_extract(r.payload,'$.party') AS INTEGER)
+      WHERE r.org=? AND r.owner=? AND r.deleted=0 AND (?='' OR r.kind=?)
+      AND (?='' OR instr(lower(coalesce(json_extract(r.payload,'$.name'),'')||' '||coalesce(json_extract(r.payload,'$.phone'),'')||' '||
+        coalesce(json_extract(r.payload,'$.address'),'')||' '||coalesce(json_extract(r.payload,'$.ref'),'')||' '||r.local_id||' '||
+        coalesce(json_extract(c.payload,'$.name'),'')||' '||coalesce(json_extract(c.payload,'$.phone'),'')||' '||coalesce(json_extract(c.payload,'$.address'),'')),?)>0)
+      AND (?='' OR json_extract(r.payload,'$.date')>=?) AND (?='' OR json_extract(r.payload,'$.date')<=?)
+      ORDER BY r.local_id DESC LIMIT 51 OFFSET ?`,org,employee.id,kind,kind,search,search,from,from,to,to,offset)
     await audit(u.id,"review-records","employee",employee.id).run()
-    return {rows:rows.slice(0,50).map(r=>reviewRecord(r.payload)),more:rows.length>50}
+    return {rows:rows.slice(0,50).map(r=>{
+      const record=reviewRecord(r.payload)
+      if(r.customer){const c=reviewRecord(r.customer);record.customer_name=c.name;record.customer_phone=c.phone;record.customer_address=c.address}
+      if(r.sale_count!=null)record.sale_count=r.sale_count
+      return record
+    }),more:rows.length>50}
+  }
+  if(path==="/owner/enrollment"){
+    await limit("enrollment:"+u.id,5)
+    const code=random().slice(0,32),expires=now+30*86400000
+    await atomic(q("INSERT OR REPLACE INTO challenges(email,purpose,proof,expires) VALUES(?,'enrollment',?,?)",root,await enrollmentHash(code),expires),
+      audit(u.id,"rotate-enrollment","organization",org))
+    return {code,expires}
   }
   if(path==="/owner/status"){
     const target=await account(address(b.email))
-    check(target?.role==="EMPLOYEE"&&target.verified_at&&["ACTIVE","DISABLED"].includes(b.status))
+    check(target?.role==="EMPLOYEE"&&(target.verified_at||target.auth_provider==="private-enrollment")&&["ACTIVE","DISABLED"].includes(b.status))
     await atomic(q("UPDATE users SET status=?,generation=generation+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND role='EMPLOYEE'",b.status,target.id,org),guard(),
       q("UPDATE sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL",target.id),audit(u.id,b.status,"user",target.id))
     return {ok:true}

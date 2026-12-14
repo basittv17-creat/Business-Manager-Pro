@@ -794,3 +794,13 @@ Admin panel میں:
 - Android میں renewed session کی مقامی expiry دوبارہ مقرر کی گئی ہے؛ password-change gate foreground اور manual sync پر بھی لاگو ہے۔ Admin کے لیے offline resume نہیں کھلتا، مجاز employee کی محدود offline مہلت برقرار ہے۔
 - عارضی network/service/quota رکاوٹ پر WorkManager مستقل SQLite queue کو abandon نہیں کرتا؛ exponential backoff، الگ session work name اور resume پر pending retry استعمال ہوتا ہے۔ Global search میں address بھی شامل ہے۔
 - نئے session regression checks سورس میں شامل ہیں؛ CI کا حقیقی نتیجہ الگ دیکھیں۔ حقیقی Google OAuth، محفوظ Admin activation، automatic Drive/Sheets backup/restore اور آخری APK ابھی مکمل ہونے کا دعویٰ نہیں۔
+
+## 27.14 — مالک کی تازہ نجی ایپ ہدایات (2026-12-14)
+
+- یہ ایپ صرف چند نجی ملازمین کے کاروباری data entry اور مالک کے read-only review کے لیے ہے، Play Store کے لیے نہیں۔ Google OAuth/Sign-In، Google Cloud Console اور Google Drive/Sheets integration اب مطلوب نہیں؛ SQLite، dedicated Cloudflare Worker/D1، encrypted local backups اور business exports برقرار ہیں۔ سابقہ Google OAuth/Drive سے متصادم شرائط اس سیکشن سے supersede ہیں۔
+- محفوظ app-specific email/password authentication لازمی رہے تاکہ ملازم اپنے records تک محدود رہے اور Admin کے سوا کسی کو دوسرے employees کا data نہ ملے۔ Gmail اصل password نہ لیں۔
+- نئے ملازمین خودکار ACTIVE ہوں؛ کوئی انفرادی Admin approval، invitation یا pending workflow لازم نہیں۔ نجی تقسیم کو محفوظ رکھنے کے لیے مالک ایک بار مشترکہ company registration code بنائے، صرف مجاز ملازمین کو دے؛ code rotation سے سابقہ accounts متاثر نہ ہوں۔ غیر مجاز registration بند ہو۔ Email ملازم کا identifier ہے، اس کے mailbox کی تصدیق کا جھوٹا دعویٰ نہ کریں۔
+- Admin کے پہلے سے مقرر Gmail اور محفوظ one-time mailbox bootstrap کی شرط برقرار ہے۔ Google OAuth کے بجائے owner mailbox میں نجی طور پر بھیجا گیا ایک بار قابل استعمال verification code استعمال ہو۔ عارضی app password نجی screen میں خود مالک داخل کرے، پہلی login پر password change ضروری ہے۔
+- Admin Panel ملازمین کے synchronized customer names، phones، addresses، sales، amounts اور دیگر business records read-only دکھائے۔ کسٹمر کے recorded sales count اور Sale سے متعلقہ کسٹمر کی تفصیل دکھائیں؛ یہ ریکارڈ حقیقی فروخت کی قطعی تصدیق نہیں، مالک خود جائزہ لے گا۔ مالک کی الگ access setup میں کمپنی کوڈ rotation اور ضرورت پر disable/enable ہو، کوئی routine approval نہیں۔
+- Google dependency، غیر ضروری recovery UI اور Google-specific CI gate ہٹا دیں۔ پہلے automated checks اور حقیقی private auth backend configuration، پھر صرف ایک debug-signed testing APK؛ کوئی Play signing، AAB، paid service یا unrelated Cloudflare changes نہیں۔
+- حقیقی Admin mailbox setup، production authentication، CI اور APK کی کامیابی صرف عملی ثبوت کے بعد رپورٹ کریں۔ پرانی migrations اور کاروباری data محفوظ رکھیں۔

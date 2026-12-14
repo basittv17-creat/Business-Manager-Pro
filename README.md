@@ -12,11 +12,12 @@
 
 ## مالک کی محفوظ ابتدائی ترتیب
 
-1. مخصوص Worker میں موجودہ `ADMIN_EMAIL` اور `BOOTSTRAP_SECRET` کی نجی ترتیب استعمال کریں۔ عارضی app password صرف مالک نجی Admin setup میں خود درج کرے۔
-2. Business Manager Pro کے Google Cloud پروجیکٹ میں Android OAuth client کو `com.awasigogera.business` اور ٹیسٹنگ کی debug certificate fingerprint کے ساتھ رجسٹر کریں۔ اسی پروجیکٹ کا Web OAuth client ID مخصوص Worker کے `GOOGLE_CLIENT_ID` میں رکھیں۔ Drive/Sheets کی اجازت الگ ہے۔ Gmail کی ترسیل یا OTP کی ضرورت ختم ہو گئی ہے۔
-3. ⋮، Admin، Login، First Admin setup کھولیں۔ اپنا مقررہ Gmail پتہ اور نام درج کریں، Verify with Google سے اسی اکاؤنٹ کی تصدیق کریں، پھر عارضی Business Manager Pro password نجی فرم میں درج کریں۔ پہلی کامیاب Admin لاگ اِن پر پاس ورڈ تبدیل کرنا لازم ہے اور اس سے پچھلے سیشن ختم ہوتے ہیں۔
-4. ملازم Sign Up میں اپنے Gmail کی تصدیق اور الگ app password سیٹ کرے۔ مالک اپنے اکاؤنٹ کے Employee access setup سے اسے منظور، فعال یا معطل کر سکتا ہے۔ Admin Panel میں کاروباری ریکارڈ اور آخری سرور سنک کا وقت دکھتا ہے۔ فون پر زیرِ التوا آف لائن تبدیلیاں سرور پر پہنچنے کے بعد دکھتی ہیں۔
-5. Account سے پاس ورڈ تبدیل یا Logout کریں۔ بھولا ہوا پاس ورڈ اسی تصدیق شدہ Google اکاؤنٹ سے دوبارہ تصدیق کے بعد بدل سکتا ہے۔ تازہ Admin کے عارضی پاس ورڈ پر پہلی لاگ اِن کی پابندی لاگو رہتی ہے۔
+- Google OAuth، Google Cloud Console اور Gmail API درکار نہیں۔ ایپ کا اپنا email/password login ہے؛ Gmail کا اصل password کبھی نہ دیں۔
+- ابتدائی Admin کے مقررہ mailbox میں صرف مجاز operator ایک random one-time 32 lowercase hex verification code نجی طور پر پہنچائے۔ dedicated D1 کی `challenges` table میں email، purpose=`bootstrap`، SHA-256 of UTF-8 `bmp-admin-setup:v1:<email>:<code>` اور مختصر millisecond expiry محفوظ کریں؛ plaintext code نہیں۔ پہلے سے مقرر Worker ADMIN_EMAIL اور BOOTSTRAP_SECRET برقرار رکھیں۔ code ایک مرتبہ استعمال ہوگا؛ mailbox verification کے بغیر Admin activate نہ کریں۔
+- ⋮ > Admin > Login > First Admin setup میں مالک اپنا email، code اور عارضی app password خود نجی طور پر درج کرے۔ پہلی لاگ اِن پر password change اور session revocation لازم ہے۔
+- Admin کے Employee access setup میں Generate / rotate company code سے ایک مشترکہ 30-day code بنائیں۔ صرف ملازمین کو نجی طور پر دیں۔ ملازم email، نام، کمپنی کوڈ اور app password سے فوراً account بنا کر Log In کرے؛ انفرادی Admin approval نہیں۔ ملازم کا email محض login identifier ہے، mailbox ownership verified نہیں۔ سابقہ pending account اپنے اصل app password اور موجودہ company code سے فعال ہو سکتا ہے۔
+- Admin Panel صرف synchronized business records پڑھتا ہے؛ نام، فون، پتہ، sales، ہر کسٹمر کی recorded sales count اور متعلقہ sale/customer دکھتے ہیں۔ حقیقی فروخت کی آزاد تصدیق نہیں ہوتی۔ Employee access setup الگ ہے؛ سابق ملازم کو disable کیا جا سکتا ہے۔ موجودہ users کو code rotation سے logout نہیں کیا جاتا۔
+- Google OAuth نہ ہونے کی وجہ سے email-based password recovery موجود نہیں؛ password بھولنے پر owner سے محفوظ account assistance لیں۔ Signed-in password change فعال ہے۔
 
 ## حفاظت اور سنک
 
@@ -24,20 +25,20 @@
 
 SQLite v3 میں سابقہ ریکارڈ محفوظ رہتے ہیں۔ ہر کھاتے کی الگ فائل، ہر ریکارڈ کی UUID اور ہر بھیجی جانے والی تبدیلی کی مستقل شناخت ہے۔ لائسنس کی اسناد اور ایپ کا پاس ورڈ کاروباری ڈیٹا میں نہیں بھیجے جاتے۔ اپنی تبدیلیاں نیٹ ورک ملنے پر WorkManager بھیجتا ہے۔ عارضی نیٹ ورک، کوٹے یا سروس کی ناکامی پر زیر التوا قطار خودکار backoff کے ساتھ دوبارہ کوشش کرتی ہے؛ سیشن بدلنے پر پرانی درخواست نئے اکاؤنٹ کو نہیں چھوتی۔ Admin کے لیے آف لائن لاگ اِن نہیں کھلتا۔ سیشن کی تجدید کے بعد مقامی میعاد بھی اپڈیٹ ہوتی ہے۔ Admin صرف پڑھنے والی الگ اسکرین پر ریکارڈ دیکھتا ہے۔ ورک اسپیس سنک اور برآمد اپنی شناخت تک محدود ہیں۔ اگر دوسرے آلے سے تبدیلی ہو تو Cancel مقامی تبدیلیاں رکھتا ہے۔ سرور کی نقل قبول کرنے سے پہلے حفاظتی بیک اپ بنتا ہے۔ اسی انسٹالیشن اور اسی کھاتے میں Settings سے اسے بحال کریں۔ ایپ ان انسٹال کرنے سے یہ کلید ضائع ہو جاتی ہے۔ بیک اپ کی حد 32 MiB ہے۔
 
-## Google Drive اور Sheets
+## بیک اپ اور سنک
 
-Settings سے اپنے ہی Gmail کی رضامندی کے ساتھ Drive اور Sheets کے نجی snapshots محفوظ کیے جا سکتے ہیں۔ خودکار سنک مخصوص Cloudflare D1 پر چلتی ہے۔ Drive/Sheets کی خودکار بیک اپ، restore اور مستقل فائل میپنگ اس ورژن میں موجود نہیں۔ حقیقی OAuth اور Google API کی جانچ اکاؤنٹ سیٹ اپ کے بعد کریں۔
+تازہ نجی ایپ ہدایت کے مطابق Google Drive/Sheets integration ختم ہے۔ Cloudflare D1 خودکار synchronized business records اور SQLite آف لائن data کے لیے استعمال ہوتے ہیں۔ Settings میں encrypted local backup/restore اور PDF/CSV برآمد برقرار ہیں۔
 
 ## جانچ اور Testing APK
 
-JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلائیں۔ CI میں Miniflare D1، ریلیز کمپائلیشن و lint، اور Android 14 کے PDF و HTTPS ٹیسٹ الگ ہیں۔ مقامی ٹیسٹ میں نقلی دستخط والے Google ٹوکن استعمال ہوتے ہیں۔ اصل Google اکاؤنٹ کی تصدیق الگ ہے۔
+JDK 17، Android SDK 35، Gradle 8.9 اور Node 24 استعمال ہوتے ہیں۔ Android کے لیے `gradle :app:testDebugUnitTest :app:lintDebug` اور Worker فولڈر میں `npm test` چلائیں۔ CI میں Miniflare D1، ریلیز کمپائلیشن و lint، اور Android 14 کے PDF و HTTPS ٹیسٹ الگ ہیں۔ مقامی ٹیسٹ میں الگ نقلی private registration اور one-time mailbox codes استعمال ہوتے ہیں۔ اصل Admin mailbox setup الگ ہے۔
 
-Gmail اور Google OAuth کی عملی جانچ مکمل ہونے کے بعد `main` پر GitHub Actions کا `testing_apk` اختیار چلائیں۔ صرف ایک debug-signed APK بنے گا۔ Workflow فیصلے سے پہلے خودکار ٹیسٹ، Google client کی موجودگی، package ID اور دستخط چیک کرتا ہے۔ APK کا install اور launch پاس ہو تو سات دن کا artifact دستیاب ہوگا۔ size اور SHA-256 run logs میں درج ہوں گے۔
+نجی authentication کی تعیناتی اور automated checks کے بعد `main` پر GitHub Actions کا `testing_apk` اختیار چلائیں، یا منظور شدہ آخری commit میں [testing-apk] marker رکھیں۔ صرف ایک debug-signed APK بنے گا۔ Workflow فیصلے سے پہلے خودکار ٹیسٹ، private-auth configuration، package ID اور دستخط چیک کرتا ہے۔ APK کا install اور launch پاس ہو تو سات دن کا artifact دستیاب ہوگا۔ size اور SHA-256 run logs میں درج ہوں گے۔
 
 ### مالک کے فون پر جانچ
 
 1. ایپ انسٹال اور کھولیں، تین ڈاٹس، Sign Up اور Log In دیکھیں۔
-2. اپنے Gmail کی تصدیق، ملازم کی منظوری اور دوبارہ ایپ کھولنے پر سیشن کی جانچ کریں۔
+2. کمپنی کوڈ سے فوری ملازم registration اور دوبارہ ایپ کھولنے پر سیشن کی جانچ کریں۔
 3. آف لائن کسٹمر اور فروخت درج کریں، پھر نیٹ بحال کرکے سنک اور duplicate نہ بننے کی جانچ کریں۔
 4. Admin پہلی بار عارضی app password بدل کر دوبارہ لاگ اِن کرے۔ ملازم کے نام، فون، پتہ اور ریکارڈ تلاش کرے۔ لاگ آؤٹ اور اکاؤنٹ کی علیحدگی بھی چیک کریں۔
-5. اسی صارف کے Google اکاؤنٹ میں نجی برآمد، اور مقامی encrypted backup/restore آزمائیں۔
+5. مقامی encrypted backup/restore اور PDF/CSV برآمد آزمائیں۔

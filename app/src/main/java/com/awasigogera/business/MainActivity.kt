@@ -100,23 +100,9 @@ open class MainActivity:Activity() {
     var currency="Rs."
     var days=7
     var busy=false
-    var sheetRequested=false
-    internal var googleVerification:((String)->Unit)?=null
     var pending:((android.net.Uri)->Unit)?=null
     override fun onActivityResult(request:Int,result:Int,data:Intent?) {
         super.onActivityResult(request,result,data)
-        if(request==53) {
-            val verify=googleVerification
-            googleVerification=null
-            if(result==RESULT_OK && data!=null && verify!=null) {
-                runCatching {
-                    com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data)
-                        .getResult(com.google.android.gms.common.api.ApiException::class.java).idToken
-                }.getOrNull()?.let(verify) ?: toast("Google verification unavailable")
-            }
-            return
-        }
-        if(request==52) { if(result==RESULT_OK && data!=null) googleResult(data); return }
         val callback=pending
         pending=null
         if(result==RESULT_OK) data?.data?.let { callback?.invoke(it) }
@@ -143,7 +129,7 @@ open class MainActivity:Activity() {
                     if(it is Denied) { cloud.clear(); locked() }
                     if(it is Conflict) { resolveConflict(); return@runOnUiThread }
                     toast(when(it) {
-                        is Unavailable -> "Service or Google verification unavailable"
+                        is Unavailable -> "Service or private registration unavailable"
                         is Quota -> "Free quota or size limit reached. Local changes kept."
                         is Denied -> "Access denied. Sign in again."
                         is IllegalArgumentException -> it.message?:"درست معلومات درج کریں"

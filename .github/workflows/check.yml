@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       testing_apk:
-        description: Build one testing APK after OAuth and device acceptance checks
+        description: Build one testing APK after private-auth and device acceptance checks
         type: boolean
         default: false
 permissions:
@@ -63,18 +63,18 @@ jobs:
           console.log("Deployed API version",info.version)
           JS
   testing-apk:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.testing_apk
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.testing_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testing-apk]')))
     needs: [verify, backend]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Check deployed Google sign-in configuration
+      - name: Check deployed private authentication configuration
         run: |
           set -o pipefail
           curl --fail --silent --show-error --max-time 15 \
             -H 'Content-Type: application/json' -d '{}' \
             https://business-manager-pro-api.votingpostermaker.workers.dev/auth/config \
-            | jq -e '.googleClientId | endswith(".apps.googleusercontent.com")' >/dev/null
+            | jq -e '.method == "private-password" and .configured == true' >/dev/null
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
