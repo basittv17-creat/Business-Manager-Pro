@@ -16,6 +16,12 @@ class LocalScreen:MainActivity() {
         refresh { root { dashboard() } }
     }
 }
+class LocalEmployeeScreen:MainActivity() {
+    override fun startSession() {
+        val email="employee@example.test"
+        enter(Identity(email,false,System.currentTimeMillis()+1800000L),email)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],manifest=Config.NONE,qualifiers="w320dp-h568dp")
@@ -118,6 +124,43 @@ class ScreenTest {
             a.root { a.settings() }
             assertTrue(views().none { it.text.toString().contains("Google Drive") })
             assertTrue(views().none { it.text.toString().contains("Google Sheets") })
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun employeeWorkspaceHasThreeActionsAndKeepsExistingCustomerFlows() {
+        val email="employee@example.test"
+        RuntimeEnvironment.getApplication().deleteDatabase(Store.dbName(email))
+        val controller=Robolectric.buildActivity(LocalEmployeeScreen::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            assertEquals(email,a.user?.email)
+            assertFalse(a.user!!.admin)
+            assertEquals(View.GONE,a.navigation.visibility)
+            assertEquals(3,a.navigation.childCount)
+            assertEquals(listOf("Create New Account","All Accounts","Dashboard"),
+                views(a.body).filterIsInstance<Button>().map { it.text.toString() })
+            assertEquals(listOf("Dashboard","Create New Account","All Accounts"),
+                (0 until a.navigation.childCount).map { (a.navigation.getChildAt(it) as Button).text.toString() })
+
+            click("Dashboard")
+            assertEquals(View.VISIBLE,a.navigation.visibility)
+            for(metric in listOf("Today Sales","Today Profit","Customer Due","Vendor Due","Expiring Customers","Expiring Stock"))
+                assertTrue("Missing dashboard metric: $metric",views().any { it.text.toString()==metric })
+
+            click("All Accounts")
+            assertTrue(views().any { it.text.toString()=="All Accounts" })
+            assertTrue(views().any { it.text.toString()=="+ Add Customer" })
+
+            click("Create New Account")
+            assertTrue(views().any { it.text.toString()=="New Customer" })
+            input("Name *","Client")
+            input("Phone / Contact","03001234567")
+            input("Address","Main Market")
+            click("Save Customer")
+            assertTrue(a.book.of(Kind.Customer).any { it.name=="Client" && it.phone=="03001234567" && it.address=="Main Market" })
+
+            click("All Accounts")
+            assertTrue(views().any { it.text.toString().contains("Client") })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

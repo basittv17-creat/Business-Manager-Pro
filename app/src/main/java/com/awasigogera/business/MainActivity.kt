@@ -88,8 +88,53 @@ open class MainActivity:Activity() {
         handler.removeCallbacks(lock)
         handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))
         store=Store(applicationContext,owner=owner,actor=u.email)
+        configureNavigation(u)
         navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
-        refresh { root { dashboard() }; if(cloud.online) synchronize() else enqueuePending(false) }
+        refresh { root { if(u.admin) dashboard() else employeeHome() }; if(cloud.online) synchronize() else enqueuePending(false) }
+    }
+    private fun configureNavigation(identity:Identity) {
+        navigation.removeAllViews()
+        if(identity.admin) {
+            navigation.btn("Dashboard",true) { root { dashboard() } }
+            navigation.btn("Sale") { form(Entry(Sale)) }
+            navigation.btn("History") { root { listing(Sale) } }
+            navigation.btn("Menu") { root { menu() } }
+        } else {
+            navigation.btn("Dashboard",true) { openEmployeePage { dashboard() } }
+            navigation.btn("Create New Account") { createEmployeeAccount() }
+            navigation.btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
+        }
+    }
+    internal fun employeeHome() {
+        navigation.visibility=View.GONE
+        with(body) {
+            label("Welcome",25)
+            label("Choose an option to continue")
+            box(card=true).apply {
+                label("Add a new customer account",14)
+                btn("Create New Account",true) { createEmployeeAccount() }
+            }
+            box(card=true).apply {
+                label("View and manage saved customer accounts",14)
+                btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
+            }
+            box(card=true).apply {
+                label("Daily business activity and outstanding balances",14)
+                btn("Dashboard") { openEmployeePage { dashboard() } }
+            }
+        }
+    }
+    internal fun openEmployeePage(page:()->Unit) {
+        stack.clear()
+        stack.add { employeeHome() }
+        navigation.visibility=View.VISIBLE
+        go(page)
+    }
+    internal fun createEmployeeAccount() {
+        stack.clear()
+        stack.add { employeeHome() }
+        navigation.visibility=View.VISIBLE
+        form(Entry(Kind.Customer))
     }
     internal lateinit var store:Store
     lateinit var book:Book

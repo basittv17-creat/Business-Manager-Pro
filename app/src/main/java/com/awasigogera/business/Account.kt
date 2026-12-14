@@ -8,6 +8,10 @@ import android.widget.PopupMenu
 fun MainActivity.overflow(anchor:View) {
     val menu=PopupMenu(this,anchor)
     listOf("Privacy Policy","App Language","About").forEach { menu.menu.add(it) }
+    // Employees get their remaining business tools and account controls here;
+    // the primary employee workspace stays limited to three actions.
+    if(user?.admin==false) menu.menu.add("More Tools")
+    if(user!=null) menu.menu.add("My Account")
     // Keep owner access inside the top overflow; never expose it in the employee workspace.
     if(user==null || user?.admin==true) menu.menu.add("Admin")
     menu.setOnMenuItemClickListener {
@@ -15,6 +19,11 @@ fun MainActivity.overflow(anchor:View) {
             "App Language"->language()
             "Privacy Policy"->go { privacy() }
             "About"->go { about() }
+            "More Tools"->go { menu() }
+            "My Account"->go {
+                body.label("My Account",24)
+                accountMenu()
+            }
             "Admin"->when {
                 user==null->go {
                     body.label("Admin access",24)
