@@ -79,13 +79,11 @@ async function route(req,env){
       check(!(await one("SELECT id FROM users WHERE organization_id=? AND role='ADMIN'",org))&&!u,409)
       const code=text(b.bootstrapCode,64,64)
       check(/^[a-f0-9]{64}$/.test(code),400)
-      const challenge=await one("SELECT proof,expires FROM challenges WHERE email=? AND purpose='bootstrap'",email)
-      check(challenge&&challenge.expires>now&&equal(challenge.proof,await hash("bmp-admin-bootstrap:v1:"+code)),401)
+      check(typeof env.BOOTSTRAP_SECRET==="string"&&env.BOOTSTRAP_SECRET.length===64&&equal(code,env.BOOTSTRAP_SECRET),401)
       const name=text(b.name??"Owner",100,2).trim()
       credential(b.proof)
       const salt=random(),digest=await derive(b.proof,salt),uid=uuid()
       await atomic(
-        q("DELETE FROM challenges WHERE email=? AND purpose='bootstrap' AND proof=? AND expires>?",email,challenge.proof,now),guard(),
         q("INSERT INTO users(id,organization_id,email,display_name,password_hash,password_salt,auth_provider,role,status,verified_at,must_change) SELECT ?,?,?,?, ?,?,'owner-provisioned','ADMIN','ACTIVE',NULL,1 WHERE NOT EXISTS(SELECT 1 FROM users WHERE organization_id=? AND role='ADMIN') AND NOT EXISTS(SELECT 1 FROM users WHERE organization_id=? AND email=?)",uid,org,email,name,digest,salt,org,org,email),guard(),
         audit(uid,"bootstrap","user",uid))
       return issue(await account(email))

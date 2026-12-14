@@ -18,8 +18,7 @@ const email='owner@gmail.com',a='a@gmail.com',b='b@gmail.com'
 const proof=()=>crypto.randomUUID().replaceAll('-','')+crypto.randomUUID().replaceAll('-','')
 const old=proof(),newProof=proof(),bootstrapCode=proof()
 const env={DB,ADMIN_EMAIL:email,BOOTSTRAP_SECRET:proof()}
-const bootstrapHash=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("bmp-admin-bootstrap:v1:"+bootstrapCode))).toString("hex")
-await DB.prepare("INSERT INTO challenges(email,purpose,proof,expires) VALUES(?,'bootstrap',?,?)").bind(email,bootstrapHash,Date.now()+3600000).run()
+env.BOOTSTRAP_SECRET=bootstrapCode
 async function call(path,data,token,expected=200){
   const body=JSON.stringify(data)
   const resp=await api.fetch(new Request('https://example.test'+path,{method:'POST',headers:{'Content-Type':'application/json','Content-Length':String(Buffer.byteLength(body)),Authorization:'Bearer '+token,'cf-connecting-ip':crypto.randomUUID()},body}),env)
