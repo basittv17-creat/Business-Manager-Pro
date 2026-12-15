@@ -4,6 +4,8 @@ import android.os.Looper
 import android.view.*
 import android.widget.*
 import org.junit.*
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.*
@@ -23,13 +25,45 @@ class LocalEmployeeScreen:MainActivity() {
         user=identity
         owner=email
         store=Store(applicationContext,owner=email,actor=email)
-        configureNavigation(identity)
-        navigation.visibility=View.VISIBLE
+        configureWorkspace(identity)
         toolbar.visibility=View.VISIBLE
         refresh { root { employeeHome() } }
     }
     override fun onResume() {
         // Preserve Android lifecycle while skipping production Worker revalidation for this local fixture.
+        val identity=user
+        user=null
+        try { super.onResume() } finally { user=identity }
+    }
+}
+
+class LocalAdminScreen:MainActivity() {
+    override fun startSession() {
+        val email="owner@example.test"
+        val identity=Identity(email,true,System.currentTimeMillis()+1800000L)
+        user=identity
+        owner=email
+        store=Store(applicationContext,owner=email,actor=email)
+        configureWorkspace(identity)
+        toolbar.visibility=View.VISIBLE
+        refresh { root { adminPanel() } }
+    }
+    internal override fun loadAdminOverview():JSONObject {
+        val now=System.currentTimeMillis()
+        val employee=JSONObject()
+            .put("email","staff@example.test").put("display_name","Staff Member").put("status","ACTIVE")
+            .put("records",4).put("customers",1).put("sales",2).put("last_sync",now)
+            .put("pending_changes",0).put("sync_state","SYNCED").put("sync_status_at",now)
+            .put("today_login_count",1).put("today_login_at",now).put("today_record_changes",2)
+            .put("today_created",1).put("today_updated",1).put("today_deleted",0)
+            .put("today_activity_at",now).put("today_sales_count",1).put("today_sales_total",50000)
+            .put("active_sessions",1)
+        val summary=JSONObject().put("total_employees",1).put("active_employees",1)
+            .put("logged_in_today",1).put("worked_today",1).put("not_logged_in_today",0).put("pending_sync",0)
+        return JSONObject().put("today","2026-12-15").put("summary",summary)
+            .put("employees",JSONArray().put(employee))
+    }
+    override fun onResume() {
         val identity=user
         user=null
         try { super.onResume() } finally { user=identity }
@@ -245,6 +279,9 @@ class ScreenTest {
         try {
             assertEquals(email,a.user?.email)
             assertFalse(a.user!!.admin)
+            assertEquals("EMPLOYEE ACCOUNT",a.toolbarTitle.text.toString())
+            assertEquals(View.VISIBLE,a.toolbarSearch.visibility)
+            assertEquals(View.VISIBLE,a.syncButton?.visibility)
             assertEquals(View.GONE,a.navigation.visibility)
             assertEquals(3,a.navigation.childCount)
             assertEquals(listOf("Create New Account","All Accounts","Dashboard"),
@@ -273,6 +310,32 @@ class ScreenTest {
 
             click("All Accounts")
             assertTrue(views().any { it.text.toString().contains("Client") })
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun adminWorkspaceStartsWithEmployeeListAndReadOnlyDailyDashboard() {
+        val controller=Robolectric.buildActivity(LocalAdminScreen::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            assertTrue(a.user?.admin==true)
+            assertEquals("ADMIN PANEL",a.toolbarTitle.text.toString())
+            assertEquals(View.GONE,a.navigation.visibility)
+            assertEquals(View.GONE,a.toolbarSearch.visibility)
+            assertEquals(View.GONE,a.syncButton?.visibility)
+            val visible=views()
+            val labels=visible.map { it.text.toString() }
+            assertTrue(labels.contains("Employees • 1"))
+            assertTrue(labels.contains("Staff Member"))
+            assertTrue(labels.contains("Admin Dashboard"))
+            assertTrue(labels.contains("Employee Working Today"))
+            assertTrue(labels.contains("Today Login Employees"))
+            assertTrue(labels.any { it.contains("Worked today") })
+            assertTrue(labels.any { it.contains("Successful logins today") })
+            assertTrue(labels.any { it.contains("Sales today") })
+            assertTrue(visible.filterIsInstance<Button>().any { it.text.toString()=="View records" })
+            assertFalse(visible.filterIsInstance<Button>().any { it.text.toString()=="New Sale" })
+            assertFalse(visible.filterIsInstance<Button>().any { it.text.toString()=="Sale" })
+            assertFalse(visible.filterIsInstance<Button>().any { it.text.toString()=="History" })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun employeeCanFindExistingCustomerAddProductAndSeePendingPayments() {

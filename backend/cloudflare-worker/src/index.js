@@ -153,7 +153,58 @@ async function route(req,env){
   const offset=number(b.offset??0,0,1000000)
   if(path==="/admin/overview"){
     if(offset===0)await audit(u.id,"review-employees","organization",org).run()
-    return {employees:await all("SELECT u.email,u.role,u.status,u.display_name,u.created_at,count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales,(SELECT max(updated) FROM records WHERE org=u.organization_id AND owner=u.id) last_sync,coalesce((SELECT sum(s.pending_count) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) pending_changes,coalesce((SELECT max(s.updated_at) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) sync_status_at,CASE WHEN NOT EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id) THEN 'UNKNOWN' WHEN EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id AND s.pending_count>0) THEN 'PENDING' ELSE 'SYNCED' END sync_state FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0 WHERE u.organization_id=? AND u.role='EMPLOYEE' GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?",org,offset)}
+    // Business day and login/work activity use Pakistan local time (UTC+05:00).
+    const today=new Date(now+5*60*60*1000).toISOString().slice(0,10)
+    const employees=await all(`SELECT u.email,u.role,u.status,u.display_name,u.created_at,
+      count(r.uuid) records,coalesce(sum(r.kind='Customer'),0) customers,coalesce(sum(r.kind='Sale'),0) sales,
+      (SELECT max(updated) FROM records WHERE org=u.organization_id AND owner=u.id) last_sync,
+      coalesce((SELECT sum(s.pending_count) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) pending_changes,
+      coalesce((SELECT max(s.updated_at) FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id),0) sync_status_at,
+      CASE WHEN NOT EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id) THEN 'UNKNOWN'
+        WHEN EXISTS(SELECT 1 FROM sync_status s WHERE s.org=u.organization_id AND s.owner=u.id AND s.pending_count>0) THEN 'PENDING'
+        ELSE 'SYNCED' END sync_state,
+      (SELECT count(*) FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action='login' AND date(a.created_at,'+5 hours')=?) today_login_count,
+      coalesce((SELECT CAST(strftime('%s',max(a.created_at))*1000 AS INTEGER) FROM audit_logs a
+        WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id AND a.action='login'
+        AND date(a.created_at,'+5 hours')=?),0) today_login_at,
+      (SELECT count(*) FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action IN ('create','update','delete') AND date(a.created_at,'+5 hours')=?) today_record_changes,
+      (SELECT count(*) FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action='create' AND date(a.created_at,'+5 hours')=?) today_created,
+      (SELECT count(*) FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action='update' AND date(a.created_at,'+5 hours')=?) today_updated,
+      (SELECT count(*) FROM audit_logs a WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action='delete' AND date(a.created_at,'+5 hours')=?) today_deleted,
+      coalesce((SELECT CAST(strftime('%s',max(a.created_at))*1000 AS INTEGER) FROM audit_logs a
+        WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id
+        AND a.action IN ('create','update','delete') AND date(a.created_at,'+5 hours')=?),0) today_activity_at,
+      (SELECT count(*) FROM records s WHERE s.org=u.organization_id AND s.owner=u.id AND s.kind='Sale'
+        AND s.deleted=0 AND json_extract(s.payload,'$.date')=?) today_sales_count,
+      coalesce((SELECT sum(CAST(json_extract(s.payload,'$.price') AS INTEGER)) FROM records s
+        WHERE s.org=u.organization_id AND s.owner=u.id AND s.kind='Sale' AND s.deleted=0
+        AND json_extract(s.payload,'$.date')=?),0) today_sales_total,
+      (SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.revoked_at IS NULL
+        AND s.refresh_until>? AND s.generation=u.generation) active_sessions
+      FROM users u LEFT JOIN records r ON r.org=u.organization_id AND r.owner=u.id AND r.deleted=0
+      WHERE u.organization_id=? AND u.role='EMPLOYEE'
+      GROUP BY u.id ORDER BY u.id LIMIT 100 OFFSET ?`,
+      today,today,today,today,today,today,today,today,today,now,org,offset)
+    const summary=await one(`SELECT count(*) total_employees,
+      coalesce(sum(CASE WHEN u.status='ACTIVE' THEN 1 ELSE 0 END),0) active_employees,
+      coalesce(sum(CASE WHEN EXISTS(SELECT 1 FROM audit_logs a WHERE a.organization_id=u.organization_id
+        AND a.actor_user_id=u.id AND a.action='login' AND date(a.created_at,'+5 hours')=?) THEN 1 ELSE 0 END),0) logged_in_today,
+      coalesce(sum(CASE WHEN EXISTS(SELECT 1 FROM audit_logs a WHERE a.organization_id=u.organization_id
+        AND a.actor_user_id=u.id AND a.action IN ('create','update','delete')
+        AND date(a.created_at,'+5 hours')=?) THEN 1 ELSE 0 END),0) worked_today,
+      coalesce(sum(CASE WHEN u.status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM audit_logs a
+        WHERE a.organization_id=u.organization_id AND a.actor_user_id=u.id AND a.action='login'
+        AND date(a.created_at,'+5 hours')=?) THEN 1 ELSE 0 END),0) not_logged_in_today,
+      coalesce((SELECT sum(s.pending_count) FROM sync_status s JOIN users x ON x.id=s.owner
+        WHERE x.organization_id=? AND x.role='EMPLOYEE'),0) pending_sync
+      FROM users u WHERE u.organization_id=? AND u.role='EMPLOYEE'`,
+      today,today,today,org,org)
+    return {employees,summary,today}
   }
   if(path==="/admin/records"){
     const employee=await account(address(b.employee))

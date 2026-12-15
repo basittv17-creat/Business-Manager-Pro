@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.text.*
 import android.view.*
 import android.widget.*
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -27,10 +28,16 @@ typealias Box=LinearLayout
 open class MainActivity:Activity() {
     internal val cloud by lazy { Cloud(applicationContext) }
     internal open fun loginForAuth(email:String,password:CharArray,admin:Boolean)=cloud.login(email,password,admin)
+    internal open fun loadAdminOverview():JSONObject {
+        if(cloud.resume()?.admin!=true || !cloud.online) throw Unavailable()
+        return cloud.adminOverview()
+    }
     internal var user:Identity?=null
     internal var owner=""
     lateinit var navigation:Box
     lateinit var toolbar:Box
+    lateinit var toolbarTitle:TextView
+    lateinit var toolbarSearch:Button
     var syncStatus="Offline"
     internal var syncPending=false
     internal var syncFailed=false
@@ -39,14 +46,14 @@ open class MainActivity:Activity() {
     private val lock=Runnable { recreate() }
     private val autoSync=object:Runnable {
         override fun run() {
-            if(user==null || isFinishing || isDestroyed) return
+            if(user?.admin!=false || isFinishing || isDestroyed) return
             if(!busy) synchronize()
-            handler.postDelayed(this,60_000L)
+            if(user?.admin==false) handler.postDelayed(this,60_000L)
         }
     }
     private fun scheduleAutoSync() {
         handler.removeCallbacks(autoSync)
-        if(user!=null) handler.postDelayed(autoSync,60_000L)
+        if(user?.admin==false) handler.postDelayed(autoSync,60_000L)
     }
     override fun onResume() {
         super.onResume()
@@ -55,7 +62,7 @@ open class MainActivity:Activity() {
         if(u.until<=System.currentTimeMillis()) { recreate(); return }
         if(!busy) work({
             val verified=cloud.resume()
-            val pending=verified!=null && !verified.change && verified.email==u.email &&
+            val pending=verified!=null && !verified.admin && !verified.change && verified.email==u.email &&
                 verified.admin==u.admin && ::store.isInitialized && store.state().second
             verified to pending
         }) { (verified,pending)->
@@ -114,22 +121,32 @@ open class MainActivity:Activity() {
         handler.postDelayed(lock,(u.until-System.currentTimeMillis()).coerceAtLeast(1L))
         store=Store(applicationContext,owner=owner,actor=u.email)
         scheduleAutoSync()
-        configureNavigation(u)
-        navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
-        refresh { root { if(u.admin) dashboard() else employeeHome() }; onReady(); if(cloud.online) synchronize() else enqueuePending(false) }
+        configureWorkspace(u)
+        toolbar.visibility=View.VISIBLE
+        refresh {
+            root { if(u.admin) adminPanel() else employeeHome() }
+            onReady()
+            if(!u.admin) {
+                if(cloud.online) synchronize() else enqueuePending(false)
+            }
+        }
+    }
+    internal fun configureWorkspace(identity:Identity) {
+        toolbarTitle.text=if(identity.admin) "ADMIN PANEL" else "EMPLOYEE ACCOUNT"
+        toolbarSearch.visibility=if(identity.admin) View.GONE else View.VISIBLE
+        syncButton?.visibility=if(identity.admin) View.GONE else View.VISIBLE
+        configureNavigation(identity)
+        navigation.visibility=View.GONE
     }
     internal fun configureNavigation(identity:Identity) {
         navigation.removeAllViews()
         if(identity.admin) {
-            navigation.btn("Dashboard",true) { root { dashboard() } }
-            navigation.btn("Sale") { form(Entry(Sale)) }
-            navigation.btn("History") { root { listing(Sale) } }
-            navigation.btn("Menu") { root { menu() } }
-        } else {
-            navigation.btn("Dashboard",true) { openEmployeePage { dashboard() } }
-            navigation.btn("Create New Account") { createEmployeeAccount() }
-            navigation.btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
+            navigation.visibility=View.GONE
+            return
         }
+        navigation.btn("Dashboard",true) { openEmployeePage { dashboard() } }
+        navigation.btn("Create New Account") { createEmployeeAccount() }
+        navigation.btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
     }
     internal fun employeeHome() {
         navigation.visibility=View.GONE
@@ -335,8 +352,8 @@ open class MainActivity:Activity() {
         setContentView(layout)
         toolbar=layout.box(true).apply {
             setBackgroundColor(Gold.soft)
-            label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
-            btn("Search") { go { listing(null) } }
+            toolbarTitle=label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
+            toolbarSearch=btn("Search") { go { listing(null) } }
             syncButton=btn("Update") { synchronize() }.apply {
                 contentDescription="Update and synchronize local and Cloudflare data"
             }

@@ -175,6 +175,20 @@ internal class Cloud(context:Context,private val vault:Vault=Vault(),
         request("/export",JSONObject().put("owner",owner).put("format",if(sheet) "sheets" else "drive"))
     }
     fun members()=pages("/admin/overview","employees")
+    fun adminOverview():JSONObject {
+        val first=request("/admin/overview",JSONObject().put("offset",0))
+        val merged=JSONArray()
+        var offset=0
+        while(true) {
+            val page=if(offset==0) first else request("/admin/overview",JSONObject().put("offset",offset))
+            val rows=page.getJSONArray("employees")
+            for(i in 0 until rows.length()) merged.put(rows.getJSONObject(i))
+            if(rows.length()<100) break
+            offset+=rows.length()
+        }
+        first.put("employees",merged)
+        return first
+    }
     fun records(employee:String,kind:String,search:String,from:String,to:String,offset:Int):JSONObject =
         request("/admin/records",JSONObject().put("employee",employee).put("kind",kind)
             .put("search",search).put("from",from).put("to",to).put("offset",offset))
