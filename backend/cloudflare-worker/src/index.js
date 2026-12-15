@@ -24,7 +24,7 @@ async function derive(proof,salt){
   return hex(await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:12000,hash:"SHA-256"},key,256))
 }
 const validAccount=u=>u&&u.status==="ACTIVE"&&(u.verified_at||(u.role==="EMPLOYEE"&&["private-enrollment","open-registration"].includes(u.auth_provider))||(u.role==="ADMIN"&&u.auth_provider==="owner-provisioned"))
-const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address".split(" ")
+const recordKeys="id kind name phone date party stock bill qty cost price paid start expiry method ref notes vendor created updated address purchaseTime".split(" ")
 const kinds=["Customer","Vendor","Stock","Sale","Expense","Payment","Receipt"]
 function reviewRecord(payload){
   const row=JSON.parse(payload)
@@ -304,6 +304,7 @@ function validate(r,local){
   text(r.name,160,0)
   if(!["Payment","Receipt"].includes(r.kind))check(r.name.trim())
   for(const [k,n] of Object.entries({phone:60,notes:3000,ref:150,address:500}))text(r[k],n,0)
+  if(r.purchaseTime!==undefined && r.purchaseTime!=="")check(r.kind==="Sale" && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.purchaseTime))
   if(r.kind!=="Sale")check(!r.vendor&&!r.stock)
   if(!["Stock","Sale"].includes(r.kind))check(!r.party)
   check(!!r.bill===["Payment","Receipt"].includes(r.kind))
@@ -321,12 +322,12 @@ function validateLinks(r,deleted,others){
     if(r.stock){
       const s=find(r.stock)
       check(s?.kind==="Stock"&&s.date<=r.date&&(!s.expiry||r.date<=s.expiry))
-      check(others.filter(t=>t.stock===r.stock).length<+s.qty,409)
+      check(others.filter(t=>t.stock===r.stock).reduce((n,t)=>n+Number(t.qty??1),+r.qty)<=+s.qty,409)
     }
   }
   if(r.kind==="Stock"){
     check(r.party?find(r.party)?.kind==="Vendor":+r.paid===total(r))
-    check(children.filter(t=>t.stock===r.id).length<=+r.qty)
+    check(children.filter(t=>t.stock===r.id).reduce((n,t)=>n+Number(t.qty??1),0)<=+r.qty)
     check(children.every(t=>t.date>=r.date&&(!t.stock||!r.expiry||t.date<=r.expiry)))
   }
   if(["Sale","Stock"].includes(r.kind))check(total(r)<=999999999999&&paid(r)<=total(r)&&children.every(t=>t.date>=r.date))

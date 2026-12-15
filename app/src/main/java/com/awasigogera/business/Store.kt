@@ -32,7 +32,7 @@ internal class Vault(private val testKey:SecretKey?=null) {
 }
 
 internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
-    private val owner:String="",private val actor:String=owner):SQLiteOpenHelper(ctx,dbName(owner),null,3) {
+    private val owner:String="",private val actor:String=owner):SQLiteOpenHelper(ctx,dbName(owner),null,4) {
     companion object {
         fun dbName(scope:String):String {
             if(scope=="") return "ledger.db"
@@ -57,6 +57,10 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.execSQL("INSERT INTO settings VALUES(1,'Rs.',7)")
         migrate(db)
         installQueue(db)
+        addTime(db)
+    }
+    private fun addTime(db:SQLiteDatabase) {
+        db.execSQL("ALTER TABLE entries ADD COLUMN purchaseTime TEXT NOT NULL DEFAULT ''")
     }
     private fun migrate(db:SQLiteDatabase) {
         db.execSQL("ALTER TABLE entries ADD COLUMN address TEXT NOT NULL DEFAULT ''")
@@ -75,9 +79,10 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.execSQL("INSERT INTO syncState VALUES(1,0)")
     }
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
-        check(old in 1..2 && new==3)
+        check(old in 1..3 && new==4)
         if(old==1) migrate(db)
-        installQueue(db)
+        if(old<3) installQueue(db)
+        addTime(db)
     }
     private fun installQueue(db:SQLiteDatabase) {
         db.execSQL("CREATE TABLE object_ids(local INTEGER PRIMARY KEY,uuid TEXT NOT NULL UNIQUE)")
@@ -97,7 +102,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         db.execSQL("INSERT OR IGNORE INTO object_ids VALUES(?,?)",arrayOf<Any>(local,java.util.UUID.randomUUID().toString()))
         val data=if(delete) null else db.rawQuery("SELECT "+shared.joinToString(",")+" FROM entries WHERE id=?",arrayOf(local.toString())).use { c->
             check(c.moveToFirst())
-            JSONObject().apply { shared.forEachIndexed { i,k-> if(!c.isNull(i)) put(k,c.getString(i)) } }.toString()
+            JSONObject().apply { shared.forEachIndexed { i,k-> if(!c.isNull(i) && (k!="purchaseTime" || c.getString(i).isNotEmpty())) put(k,c.getString(i)) } }.toString()
         }
         db.insertOrThrow("outbox",null,ContentValues().apply {
             put("local",local); put("op",java.util.UUID.randomUUID().toString()); put("data",data)
@@ -149,7 +154,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
             while(c.moveToNext()) list+=Entry(Kind.valueOf(c.getString(1)),c.getLong(0),c.getString(2),c.getString(3),
                 c.getString(4),c.getLong(5),c.getLong(6),c.getLong(7),c.getInt(8),c.getLong(9),c.getLong(10),
                 c.getLong(11),c.getString(12),c.getString(13),c.getString(14),c.getString(15),c.getString(16),
-                c.getString(17),c.getString(18),c.getLong(19),c.getString(22))
+                c.getString(17),c.getString(18),c.getLong(19),c.getString(22),c.getString(23))
         }
         return Book(list)
     }
@@ -169,6 +174,9 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
     fun writeCustomerSale(customer:Entry,sale:Entry?):Pair<Long,Long?> {
         require(customer.kind==Kind.Customer && (sale==null || sale.kind==Kind.Sale))
         return transaction { db ->
+            require(customer.id!=0L || book().of(Kind.Customer).none {
+                it.phone==customer.phone && it.name.equals(customer.name,true)
+            }) { "Customer already exists. Select the saved account." }
             val customerId=writeRecord(db,customer)
             val saleId=sale?.let { writeRecord(db,it.copy(party=customerId)) }
             customerId to saleId
@@ -203,12 +211,12 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
             check(db.delete("entries","id=?",args)==1)
             e.id
         } else {
-            if(e.stock!=0L && e.stock!=prev?.stock) {
+            if(e.stock!=0L && (e.stock!=prev?.stock || e.qty>prev.qty)) {
                 val s=requireNotNull(old[e.stock])
-                require(!s.expired && old.left(s)>0) { "Stock unavailable" }
+                require(!s.expired && old.left(s)+(prev?.takeIf { it.stock==s.id }?.qty?:0)>=e.qty) { "Stock unavailable" }
             }
             val v=ContentValues().apply {
-                put("address",e.address); put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
+                put("purchaseTime",e.purchaseTime); put("address",e.address); put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
                 put("party",e.party.takeIf { it>0 }); put("stock",e.stock.takeIf { it>0 })
                 put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
                 put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
@@ -242,7 +250,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val bytes=ByteArrayOutputStream()
         DataOutputStream(bytes).use {
             it.writeUTF("Business Manager Pro 1.0.0")
-            it.writeInt(3)
+            it.writeInt(4)
             it.writeLong(System.currentTimeMillis())
             file.inputStream().use { input->input.copyTo(it) }
         }
@@ -264,11 +272,11 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val stage=File(file.parentFile,dbName(owner)+".stage")
         try {
             DataInputStream(bytes.inputStream()).use { data ->
-                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt() in 2..3 && data.readLong()>0)
+                require(data.readUTF()=="Business Manager Pro 1.0.0" && data.readInt() in 2..4 && data.readLong()>0)
                 stage.outputStream().use { data.copyTo(it) }
             }
             SQLiteDatabase.openDatabase(stage.path,null,SQLiteDatabase.OPEN_READONLY).use { db ->
-                require(db.version in 2..3)
+                require(db.version in 2..4)
                 require(db.rawQuery("PRAGMA integrity_check",null).use { it.moveToFirst() && it.getString(0)=="ok" })
                 require(db.rawQuery("PRAGMA foreign_key_check",null).use { !it.moveToFirst() })
             }
@@ -283,12 +291,13 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                     db.execSQL("PRAGMA defer_foreign_keys=ON")
                     for(table in listOf("entries","settings","changes","audit","syncState")) {
                         db.execSQL("DELETE FROM $table")
-                        db.execSQL("INSERT INTO $table SELECT * FROM saved.$table")
+                        val columns=db.rawQuery("SELECT * FROM saved.$table LIMIT 0",null).use { it.columnNames.joinToString(",") }
+                        db.execSQL("INSERT INTO $table ($columns) SELECT $columns FROM saved.$table")
                     }
                     db.delete("outbox",null,null)
                     db.delete("object_ids",null,null)
                     val version=db.rawQuery("PRAGMA saved.user_version",null).use { it.moveToFirst();it.getInt(0) }
-                    if(version==3) {
+                    if(version>=3) {
                         db.execSQL("INSERT INTO object_ids SELECT * FROM saved.object_ids")
                         db.execSQL("INSERT INTO outbox SELECT * FROM saved.outbox")
                     } else seed(db)
@@ -307,7 +316,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         check(it.moveToFirst()); it.getInt(0)
     }
     private val shared=listOf("id","kind","name","phone","date","party","stock","bill","qty","cost","price","paid",
-        "start","expiry","method","ref","notes","vendor","created","updated","address")
+        "start","expiry","method","ref","notes","vendor","created","updated","address","purchaseTime")
     private val changeKeys=listOf("recordId","ownerUserId","createdByUserId","updatedByUserId","assignedEmployeeId","deleted","updatedAt")
     fun payload():String {
         val result=JSONObject()

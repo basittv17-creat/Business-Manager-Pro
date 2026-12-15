@@ -144,7 +144,7 @@ class ScreenTest {
             fixture.loginError=null
             click("Log In")
             assertEquals("login-feedback@example.test",a.user?.email)
-            assertTrue(views(a.body).any { it.text.toString()=="Create New Account" })
+            assertTrue(views(a.body).any { it.text.toString()=="Customers" })
             assertEquals("Login successful",org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
         } finally { controller.pause().stop().destroy() }
     }
@@ -281,21 +281,18 @@ class ScreenTest {
             assertEquals(email,a.user?.email)
             assertFalse(a.user!!.admin)
             assertEquals("EMPLOYEE ACCOUNT",a.toolbarTitle.text.toString())
-            assertEquals(View.VISIBLE,a.toolbarSearch.visibility)
-            assertEquals(View.VISIBLE,a.syncButton?.visibility)
+            assertEquals(View.GONE,a.toolbarSearch.visibility)
+            assertEquals(View.GONE,a.syncButton?.visibility)
             assertEquals(View.GONE,a.navigation.visibility)
-            assertEquals(3,a.navigation.childCount)
-            assertEquals(listOf("Create New Account","All Accounts","Dashboard","Vendors"),
+            assertEquals(0,a.navigation.childCount)
+            assertEquals(listOf("Customers","Vendors","Dashboard"),
                 views(a.body).filterIsInstance<Button>().map { it.text.toString() })
-            assertEquals(listOf("Dashboard","Create New Account","All Accounts"),
-                (0 until a.navigation.childCount).map { (a.navigation.getChildAt(it) as Button).text.toString() })
-
+            assertTrue(views(a.toolbar).filterIsInstance<Button>().all { it.visibility==View.GONE })
             click("Vendors")
             assertTrue(views().any { it.text.toString()=="Vendors" })
-            a.createEmployeeAccount()
-
+            a.onBackPressed()
             click("Dashboard")
-            assertEquals(View.VISIBLE,a.navigation.visibility)
+            assertEquals(View.GONE,a.navigation.visibility)
             for(metric in listOf("Today Sales","Today Profit","Customer Due","Vendor Due","Expiring Customers","Expiring Stock"))
                 assertTrue("Missing dashboard metric: $metric",views().any { it.text.toString()==metric })
 
@@ -303,7 +300,8 @@ class ScreenTest {
             assertTrue(views().any { it.text.toString()=="All Accounts" })
             assertTrue(views().any { it.text.toString()=="+ Add Customer" })
 
-            click("Create New Account")
+            a.onBackPressed()
+            click("Customers")
             assertTrue(views().any { it.text.toString()=="Find Existing Customer" })
             click("＋")
             assertTrue(views().any { it.text.toString()=="New Customer" })
@@ -313,7 +311,8 @@ class ScreenTest {
             click("Save Customer")
             assertTrue(a.book.of(Kind.Customer).any { it.name=="Client" && it.phone=="03001234567" && it.address=="Main Market" })
 
-            click("All Accounts")
+            a.onBackPressed()
+            input("Search by customer name or mobile number","34567")
             assertTrue(views().any { it.text.toString().contains("Client") })
         } finally { controller.pause().stop().destroy() }
     }
@@ -377,8 +376,9 @@ class ScreenTest {
             assertTrue(views().any { it.text.toString()=="Client" })
             assertTrue(views().any { it.text.toString().contains("200.00") })
             a.createEmployeeAccount()
-            input("Search customer by name or phone","Cli")
+            input("Search by customer name or mobile number","Cli")
             clickStarting("Client")
+            click("Add Product / Sale")
             input("Product Name / App","Third Product")
             input("Selling Price","300")
             input("Pending Payment","100")
@@ -437,18 +437,25 @@ class ScreenTest {
             click("＋")
             input("Name *","Client")
             input("Phone / Contact","03009998877")
-            click("Choose from Vendors")
+            click("Select Product")
             clickStarting("CapCut Pro")
+            input("Sold quantity","2")
             input("Pending Payment","50")
             click("Save Customer")
             val customer=a.book.of(Kind.Customer).single()
             val sale=a.book.customerSales(customer.id).single()
             assertEquals(stock.id,sale.stock)
             assertEquals(vendor.id,sale.vendor)
-            assertEquals(10000L,sale.cost)
+            assertEquals(20000L,sale.cost)
             assertEquals(15000L,sale.price)
             assertEquals(5000L,a.book.due(sale))
-            assertEquals(9,a.book.left(a.book[stock.id]!!))
+            assertEquals(8,a.book.left(a.book[stock.id]!!))
+            assertEquals(5,sale.purchaseTime.length)
+            val popup=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+            popup.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+            waitForData()
+            val clip=a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+            assertTrue(clip.getItemAt(0).text.toString().contains("Password: gmail-secret"))
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

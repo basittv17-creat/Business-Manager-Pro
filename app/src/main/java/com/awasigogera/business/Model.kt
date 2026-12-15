@@ -17,13 +17,14 @@ data class Entry(
     val qty:Int=1, val cost:Long=0, val price:Long=0, val paid:Long=0,
     val start:String="", val expiry:String="", val method:String="Cash",
     val ref:String="", val notes:String="", val login:String="", val secret:String="",
-    val vendor:Long=0, val address:String=""
+    val vendor:Long=0, val address:String="", val purchaseTime:String=""
 ) {
     val code get() = (if(kind==Kind.Sale) "SAL" else kind.name.take(3).uppercase())+"-"+id.toString().padStart(6,'0')
     val total get() = if(kind==Kind.Stock) Math.multiplyExact(cost,qty.toLong()) else price
     val expired get() = expiry.isNotEmpty() && expiry<today()
     fun checkDates() {
         LocalDate.parse(date)
+        require(purchaseTime.isEmpty() || (kind==Kind.Sale && purchaseTime.matches(Regex("([01][0-9]|2[0-3]):[0-5][0-9]")))) { "Invalid purchase time" }
         if(start!="") LocalDate.parse(start)
         if(expiry!="") {
             LocalDate.parse(expiry)
@@ -33,7 +34,7 @@ data class Entry(
 }
 class Book(val rows:List<Entry>) {
     private val index=rows.associateBy { it.id }
-    private val sales=rows.filter { it.kind==Kind.Sale }.groupingBy { it.stock }.eachCount()
+    private val sales=rows.filter { it.kind==Kind.Sale }.groupingBy { it.stock }.fold(0) { n,e -> Math.addExact(n,e.qty) }
     private val payments=rows.filter { it.bill!=0L }.groupBy { it.bill }
     operator fun get(id:Long)=index[id]
     fun of(k:Kind)=rows.filter { it.kind==k }

@@ -133,57 +133,39 @@ open class MainActivity:Activity() {
     }
     internal fun configureWorkspace(identity:Identity) {
         toolbarTitle.text=if(identity.admin) "ADMIN PANEL" else "EMPLOYEE ACCOUNT"
-        toolbarSearch.visibility=if(identity.admin) View.GONE else View.VISIBLE
-        syncButton?.visibility=if(identity.admin) View.GONE else View.VISIBLE
-        configureNavigation(identity)
-        navigation.visibility=View.GONE
-    }
-    internal fun configureNavigation(identity:Identity) {
+        toolbarSearch.visibility=View.GONE
+        syncButton?.visibility=View.GONE
+        toolbar.getChildAt(toolbar.childCount-1).visibility=if(identity.admin) View.VISIBLE else View.GONE
         navigation.removeAllViews()
-        if(identity.admin) {
-            navigation.visibility=View.GONE
-            return
-        }
-        navigation.btn("Dashboard",true) { openEmployeePage { dashboard() } }
-        navigation.btn("Create New Account") { createEmployeeAccount() }
-        navigation.btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
+        navigation.visibility=View.GONE
     }
     internal fun employeeHome() {
-        navigation.visibility=View.GONE
         with(body) {
+            label("Your business workspace",24)
             box(card=true).apply {
-                label("Welcome",28)
-                label("Your business workspace",16)
-                label("Choose an option to continue",14)
+                label("Accounts and purchase history",15)
+                btn("Customers",true) { createEmployeeAccount() }
             }
             box(card=true).apply {
-                label("01  •  Create or find a customer",16)
-                btn("Create New Account",true) { createEmployeeAccount() }
-            }
-            box(card=true).apply {
-                label("02  •  Customer accounts & purchase history",16)
-                btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
-            }
-            box(card=true).apply {
-                label("03  •  Sales, balances & business reports",16)
-                btn("Dashboard") { openEmployeePage { dashboard() } }
-            }
-            box(card=true).apply {
-                label("04  •  Products, vendors & available quantity",16)
+                label("Products and available stock",15)
                 btn("Vendors",true) { openEmployeePage { vendorCatalog() } }
+            }
+            box(card=true).apply {
+                label("Sales, balances and reports",15)
+                btn("Dashboard",true) { openEmployeePage { dashboard() } }
             }
         }
     }
     internal fun openEmployeePage(page:()->Unit) {
         stack.clear()
         stack.add { employeeHome() }
-        navigation.visibility=View.VISIBLE
+        navigation.visibility=View.GONE
         go(page)
     }
     internal fun createEmployeeAccount() {
         stack.clear()
         stack.add { employeeHome() }
-        navigation.visibility=View.VISIBLE
+        navigation.visibility=View.GONE
         go { customerStart() }
     }
     internal lateinit var store:Store

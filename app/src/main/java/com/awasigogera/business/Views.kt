@@ -73,7 +73,7 @@ fun MainActivity.detail(id:Long) {
         label(e.kind.name+"  /  "+e.code,23)
         box(card=true).apply {
             label(description(e),18); label(summary(e),19)
-            if(e.kind!=Customer && e.kind!=Vendor) label(date(e.date)+" • "+e.method)
+            if(e.kind!=Customer && e.kind!=Vendor) label(date(e.date)+" "+e.purchaseTime+" • "+e.method)
             if(e.kind==Stock || e.kind==Sale) {
                 label("Unit cost "+money(e.cost)+"  •  Sale price "+money(e.price))
                 label(if(e.kind==Sale) "Profit "+money(e.price-e.cost) else "Purchased × "+e.qty)
@@ -155,7 +155,7 @@ private fun MainActivity.customerPurchaseHistory(customer:Entry) {
             val balance=book.due(sale)
             box(card=true).apply {
                 label(sale.name,21)
-                label(sale.code+"  •  "+date(sale.date),13)
+                label(sale.code+"  •  "+date(sale.date)+" "+sale.purchaseTime+"  × "+sale.qty,13)
                 label(if(balance==0L) "Paid in full" else "Payment pending",16).setTextColor(balanceColor(balance))
                 label("Purchase price • "+money(sale.total))
                 label("Received • "+money(sale.total-balance))
@@ -195,6 +195,40 @@ fun MainActivity.dashboard() {
         label("Dashboard",25)
         val summaryPanel=box()
         btn("Pending Payments") { go { pendingPayments() } }
+        box(card=true).apply {
+            label("Customers and vendors",19)
+            box(true).apply {
+                btn("Customers") { go { customerStart() } }
+                btn("Add Customer") { customerSaleForm(null) }
+            }
+            btn("All Accounts") { go { listing(Customer,"All Accounts") } }
+            box(true).apply {
+                btn("Vendors") { go { vendorCatalog() } }
+                btn("Vendor Profiles") { go { listing(Vendor,"Vendor Profiles") } }
+            }
+        }
+        box(card=true).apply {
+            label("Sales and inventory",19)
+            box(true).apply {
+                btn("New Sale",true) { form(Entry(Sale)) }
+                btn("Sales History") { go { listing(Sale) } }
+            }
+            btn("Customer receipts") { go { listing(Receipt) } }
+            box(true).apply {
+                btn("Stock") { go { listing(Stock) } }
+                btn("Expenses & Purchases") { go { purchases() } }
+            }
+            btn("Reports") { go { reports() } }
+        }
+        box(card=true).apply {
+            label("Settings and account",19)
+            btn("Global search") { go { listing(null) } }
+            btn("Settings") { go { settings() } }
+            if(syncPending) label("Unsynchronized changes or failed sync. Retry with Sync now.")
+            accountMenu()
+            lateinit var more:Button
+            more=btn("More") { overflow(more) }
+        }
         val search=field("Search alerts")
         val day=calendar("Calendar",today())
         var reverse=false

@@ -113,7 +113,8 @@ test('idempotent record writes, validation, conflict and audit',async()=>{
   await call('/export',{owner:a,format:'sheets'},admin.token,403)
   await push(update)
   assert.equal((await call('/customers',{owner:a},user.token)).rows.length,1)
-  const sale={...change,uuid:crypto.randomUUID(),op:crypto.randomUUID(),local:2,cursor:2,data:{...data,id:'2',kind:'Sale',party:'1',price:'500'}}
+  const sale={...change,uuid:crypto.randomUUID(),op:crypto.randomUUID(),local:2,cursor:2,data:{...data,id:'2',kind:'Sale',party:'1',price:'500',purchaseTime:'19:45'}}
+  await push({...sale,data:{...sale.data,purchaseTime:'24:01'}},400)
   await push(sale)
   await push({...change,cursor:3,version:2,op:crypto.randomUUID(),data:null},409)
   const pay={...sale,uuid:crypto.randomUUID(),op:crypto.randomUUID(),local:3,cursor:3,data:{...data,id:'3',kind:'Receipt',bill:'2',price:'400'}}

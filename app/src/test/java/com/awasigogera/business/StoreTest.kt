@@ -186,11 +186,12 @@ class StoreTest {
         store.writableDatabase.apply {
             execSQL("DROP TABLE outbox")
             execSQL("DROP TABLE object_ids")
+            execSQL("ALTER TABLE entries DROP COLUMN purchaseTime")
             version=2
         }
         store.close()
         val b=store.book()
-        assertEquals(3,store.readableDatabase.version)
+        assertEquals(4,store.readableDatabase.version)
         assertEquals(400L,b.due(b[sale]!!))
         assertEquals("local-only",store.reveal(b[sale]!!).secret)
         assertEquals(customer,store.next()!!.getLong("local"))

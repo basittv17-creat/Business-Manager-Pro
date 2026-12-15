@@ -41,7 +41,7 @@ fun MainActivity.customerStart() {
     with(body) {
         label("Find Existing Customer",24)
         label("Find an existing customer or add a new customer account.",14)
-        val search=field("Search customer by name or phone")
+        val search=field("Search by customer name or mobile number")
         val results=box()
         fun draw() {
             results.removeAllViews()
@@ -49,10 +49,11 @@ fun MainActivity.customerStart() {
             val matches=book.of(Customer).filter {
                 query.isBlank() || it.name.contains(query,true) || it.phone.contains(query,true)
             }.sortedBy { it.name.lowercase() }
-            if(matches.isEmpty()) results.label("No matching customers. Use + to add a new customer.")
-            matches.take(100).forEach { customer ->
+            if(matches.isEmpty()) results.label(if(book.of(Customer).isEmpty()) "No customers saved on this device. Tap + to begin." else "No matching customers. Use + to add a new customer.")
+            matches.forEach { customer ->
                 results.box(card=true).apply {
-                    btn(customer.name+"  ·  "+customer.phone,true) { customerSaleForm(customer) }
+                    btn(customer.name,true) { go { detail(customer.id) } }
+                    setOnClickListener { go { detail(customer.id) } }
                     if(customer.phone.isNotBlank()) label("Mobile • "+customer.phone,13)
                 }
             }
@@ -80,18 +81,33 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
         }
         val customerName=if(existing==null) field("Name *") else null
         val customerPhone=if(existing==null) field("Phone / Contact","",3) else null
+        val now=java.time.LocalDateTime.now()
+        val purchased=calendar("Purchasing Date",now.toLocalDate().toString())
+        val format=java.time.format.DateTimeFormatter.ofPattern("HH:mm",java.util.Locale.ROOT)
+        var time=now.toLocalTime()
+        label("Purchase Time")
+        lateinit var clock:Button
+        clock=btn(time.format(format)) {
+            android.app.TimePickerDialog(this@customerSaleForm,{ _,h,m ->
+                time=java.time.LocalTime.of(h,m)
+                clock.text=time.format(format)
+            },time.hour,time.minute,true).show()
+        }
         val sellingPrice=field("Selling Price","",8194)
         val pendingPayment=field("Pending Payment","",8194)
 
+        val note=field("Note")
+        val modes=box(true)
         label("Product details",19)
         val productName=field("Product Name / App")
         val vendorPrice=field("Vendor Price / Cost","",8194)
         val address=if(existing==null) field("Address") else null
+        val units=field("Sold quantity","1",2)
         var selectedStock=0L
         val vendorSummary=label("Enter a product name or choose an available vendor product.",14)
         val picker=box(card=true)
         picker.visibility=View.GONE
-        val productSearch=picker.field("Search product, vendor or mobile")
+        val productSearch=picker.field("Search by product name, vendor name or number")
         val productResults=picker.box()
         fun drawProducts() {
             productResults.removeAllViews()
@@ -105,24 +121,37 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                 )
             }.sortedBy { it.name.lowercase() }
             if(matches.isEmpty()) productResults.label("No available vendor products")
-            matches.take(100).forEach { stock ->
+            matches.forEach { stock ->
                 val supplier=book[stock.party]
-                productResults.btn(stock.name+"  ·  "+(supplier?.name?: "Vendor")+"  ·  Qty "+book.left(stock)) {
+                productResults.btn(stock.name+"  ·  "+(supplier?.name?: "Vendor")+"  ·  Qty "+book.left(stock)+"  ·  "+date(stock.date)+"  ·  "+money(stock.cost)) {
                     selectedStock=stock.id
+                    productName.isEnabled=false
+                    vendorPrice.isEnabled=false
                     productName.setText(stock.name)
                     vendorPrice.setText(decimal(stock.cost))
-                    if(stock.price>0L) sellingPrice.setText(decimal(stock.price))
+                    sellingPrice.setText(if(stock.price>0L) decimal(stock.price) else "")
                     vendorSummary.text="Vendor • "+(supplier?.name?: "Not specified")+
                         "   ·   Mobile • "+(supplier?.phone?: "—")+
                         "   ·   Gmail • "+(supplier?.ref?.ifBlank { "—" }?:"—")+
-                        "   ·   Purchase • "+money(stock.cost)+
+                        "   ·   Purchased "+date(stock.date)+" • "+money(stock.cost)+
                         "   ·   Available • "+book.left(stock)
                     picker.visibility=View.GONE
                 }
             }
         }
         productSearch.changed(::drawProducts)
-        btn("Choose from Vendors") {
+        modes.btn("Manual Product") {
+            picker.visibility=View.GONE
+            selectedStock=0L
+            vendorPrice.isEnabled=true
+            productName.isEnabled=true
+            vendorPrice.setText("")
+            productName.setText("")
+            sellingPrice.setText("")
+            units.setText("1")
+            vendorSummary.text="Manual product"
+        }
+        modes.btn("Select Product") {
             picker.visibility=if(picker.visibility==View.VISIBLE) View.GONE else View.VISIBLE
             if(picker.visibility==View.VISIBLE) drawProducts()
         }
@@ -138,10 +167,10 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                 val price=if(sellingPrice.text.isNullOrBlank()) 0L else cents(sellingPrice.text.toString().trim())
                 val cost=if(vendorPrice.text.isNullOrBlank()) 0L else cents(vendorPrice.text.toString().trim())
                 val due=if(pendingPayment.text.isNullOrBlank()) price else cents(pendingPayment.text.toString().trim())
-                "Profit • "+money(price-cost)+"   ·   Customer pending • "+money(due)
+                "Profit • "+money(price-cost*(units.text.toString().toIntOrNull()?:1))+"   ·   Customer pending • "+money(due)
             }.getOrDefault("Check the entered amounts")
         }
-        listOf(vendorPrice,sellingPrice,pendingPayment).forEach { it.changed(::updateSummary) }
+        listOf(vendorPrice,sellingPrice,pendingPayment,units).forEach { it.changed(::updateSummary) }
         updateSummary()
         label("Pending payment is the amount still to be received. If left blank, the full selling price remains pending.",12)
         saveAction = {
@@ -159,16 +188,20 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                     val cost=if(vendorPrice.text.isNullOrBlank()) 0L else cents(vendorPrice.text.toString().trim())
                     val due=if(pendingText.isBlank()) price else cents(pendingText)
                     require(due in 0L..price) { "Pending payment cannot exceed selling price" }
+                    val quantity=units.text.toString().toIntOrNull()?:0
+                    require(quantity in 1..100000) { "Enter a positive quantity up to 100000" }
+                    require(purchased.tag!="") { "Select purchase date" }
                     val stock=if(selectedStock==0L) null else book[selectedStock]
-                    require(selectedStock==0L || (stock!=null && book.left(stock)>0 && !stock.expired)) {
+                    require(selectedStock==0L || (stock!=null && book.left(stock)>=quantity && !stock.expired)) {
                         "Selected vendor product is no longer available"
                     }
                     Entry(Sale,name=product,party=existing?.id?:0L,stock=stock?.id?:0L,
-                        cost=cost,price=price,paid=price-due,vendor=stock?.party?:0L,method="Cash")
+                        date=purchased.tag.toString(),purchaseTime=time.format(format),qty=quantity,
+                        notes=note.text.toString().trim(),cost=cost*quantity,price=price,paid=price-due,vendor=stock?.party?:0L,method="Cash")
                 }
                 require(existing==null || sale!=null) { "Enter a product and selling price" }
                 val profile=Entry(Customer,id=existing?.id?:0L,name=name,phone=phone,
-                    address=address?.text?.toString()?.trim().orEmpty())
+                    notes=if(sale==null) note.text.toString().trim() else "",address=address?.text?.toString()?.trim().orEmpty())
                 profile to sale
             } catch(ex:IllegalArgumentException) {
                 toast(ex.message?: "Check customer and product details")
@@ -184,7 +217,10 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                     stack.removeAt(stack.lastIndex)
                     panel.removeAllViews()
                     toast(if(saleId==null) "Customer saved" else "Customer and product saved")
-                    refresh { go { detail(customerId) } }
+                    refresh {
+                        go { detail(customerId) }
+                        showSaved(customerId,saleId)
+                    }
                 }
             }
         }
@@ -198,7 +234,7 @@ fun MainActivity.vendorCatalog() {
         header.label("Vendors",24)
         roundPlus(header,"Add Vendor Product") { vendorProductForm(null) }
         label("Products, supplier details and available quantity.",14)
-        val search=field("Search product, vendor or mobile")
+        val search=field("Search by product name, vendor name or number")
         btn("Vendor Profiles") { go { listing(Vendor,"Vendor Profiles") } }
         val results=box()
         fun draw() {
@@ -211,7 +247,7 @@ fun MainActivity.vendorCatalog() {
                     (book[stock.party]?.ref?.contains(query,true)==true)
             }.sortedBy { it.name.lowercase() }
             if(products.isEmpty()) results.label("No vendor products yet. Tap + to add a product.")
-            products.take(200).forEach { stock ->
+            products.forEach { stock ->
                 val supplier=book[stock.party]
                 results.box(card=true).apply {
                     label(stock.name,21)
@@ -219,9 +255,10 @@ fun MainActivity.vendorCatalog() {
                     label("Mobile • "+(supplier?.phone?:stock.phone).ifBlank { "Not provided" },13)
                     if(supplier?.ref?.isNotBlank()==true) label("Gmail • "+supplier.ref,13)
                     label("Available quantity • "+book.left(stock),18)
+                    label("Purchased • "+date(stock.date),14)
                     label("Vendor price • "+money(stock.cost),15)
                     if(stock.price>0L) label("Suggested selling price • "+money(stock.price),14)
-                    if(book.due(stock)>0L) label("Vendor pending • "+money(book.due(stock)),14)
+                    if(book.due(stock)==0L) label("Paid",14) else label("Vendor pending • "+money(book.due(stock)),14)
                     box(true).apply {
                         btn("Edit Product",true) { vendorProductForm(stock) }
                         btn("Details") { go { detail(stock.id) } }
@@ -248,6 +285,14 @@ fun MainActivity.vendorProductForm(original:Entry?) {
             val productName=field("Product Name *",item?.name.orEmpty())
             val vendorName=field("Vendor Name",supplier?.name.orEmpty())
             val vendorPhone=field("Vendor Mobile Number",supplier?.phone.orEmpty(),3)
+            val buying=calendar("Date of Buying",item?.date?:today())
+            val vendorPrice=field("Vendor Price","",8194).apply {
+                if(item!=null && item.cost>0L) setText(decimal(item.cost))
+            }
+            val quantity=field("Quantity",item?.qty?.toString()?: "1",2)
+            val sellingPrice=field("Suggested Selling Price","",8194).apply {
+                if(item!=null && item.price>0L) setText(decimal(item.price))
+            }
             val email=field("Gmail Address",supplier?.ref.orEmpty(),33)
             val password=field("Gmail Password (encrypted on this device, not synced)",supplier?.secret.orEmpty(),129)
             val eye=CheckBox(this@vendorProductForm).apply {
@@ -272,13 +317,7 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                     }
                 }
             }
-            val vendorPrice=field("Vendor Price","",8194).apply {
-                if(item!=null && item.cost>0L) setText(decimal(item.cost))
-            }
-            val quantity=field("Quantity",item?.qty?.toString()?: "1",2)
-            val sellingPrice=field("Suggested Selling Price","",8194).apply {
-                if(item!=null && item.price>0L) setText(decimal(item.price))
-            }
+            val note=field("Note",item?.notes.orEmpty())
             label("Product name is required. Other supplier details and prices are optional; quantity defaults to 1.",12)
             saveAction = {
                 val prepared:Triple<String,Int,Pair<Long,Long>>?=try {
@@ -314,7 +353,8 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                     val vendorRecord=if(hasVendor) Entry(Vendor,id=vendorId,
                         name=nameOfVendor.ifBlank { supplier?.name ?: matched?.name ?: "Unnamed vendor" },
                         phone=mobile,ref=gmail,secret=gmailPassword) else null
-                    val stock=(item?:Entry(Stock)).copy(name=name,party=vendorId,qty=count,cost=cost,price=price)
+                    val stock=(item?:Entry(Stock)).copy(date=buying.tag.toString().ifBlank { today() },
+                        notes=note.text.toString().trim(),name=name,party=vendorId,qty=count,cost=cost,price=price)
                     work({
                         val finalVendor=vendorRecord?.let { record ->
                             if(record.id>0L && record.secret.isBlank()) {
@@ -379,8 +419,8 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                 val matches=book.of(Customer).filter {
                     query.isBlank() || it.name.contains(query,true) || it.phone.contains(query,true)
                 }
-                if(matches.isEmpty()) results.label("No matching customers")
-                matches.take(100).forEach { customer ->
+                if(matches.isEmpty()) results.label(if(book.of(Customer).isEmpty()) "No customers saved on this device. Tap + to begin." else "No matching customers")
+                matches.forEach { customer ->
                     results.btn(customer.name+"  ·  "+customer.phone) {
                         party=customer.id
                         accountLabel()
@@ -512,7 +552,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                     require(!stock || cost.value()!="") { "Enter cost" }
                     require(timed?.isChecked!=true || expiry?.tag!="") { "Choose expiry" }
                     require(manual || book[source]?.expiry.isNullOrEmpty() || expiry?.tag!="") { "Stock requires expiry" }
-                    val count=if(stock) requireNotNull(qty.value().toIntOrNull()) { "Enter quantity" } else 1
+                    val count=if(stock) requireNotNull(qty.value().toIntOrNull()) { "Enter quantity" } else e.qty
                     require(count in 1..100000) { "Check quantity" }
                     val receipts=if(sale && e.id!=0L) book.rows.filter { it.bill==e.id }.sumOf { it.price } else 0L
                     val pendingDue=if(sale) {
