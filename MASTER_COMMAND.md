@@ -1088,3 +1088,12 @@ Admin panel میں:
 - Existing font scaling، display scaling، TalkBack/content descriptions اور Android accessibility settings کا احترام کریں؛ text size یا system accessibility behavior کو force/disable نہ کریں۔ رنگوں کو comfortable/low-glare appearance کے لیے منتخب کریں، آنکھوں کے نقصان سے مکمل تحفظ کا طبی دعویٰ نہ کریں۔
 - Automated tests light/dark palette selection cover کریں؛ CI میں vector/adaptive icon resources کی compilation، API 23 fallback اور موجودہ Android device smoke tests برقرار رہیں۔
 - صرف اس theme/icon تبدیلی کے لیے کوئی unrelated refactor، package rename، data reset، credential/signing change، production deployment یا APK/AAB build نہ کریں۔ تازہ ترین `main` پر non-force commit/push کریں اور اسی commit کے CI نتائج رپورٹ کریں۔
+
+
+### 27.15.26 مالک کی منظوری: تازہ ترین Green Theme کوڈ کے لیے Private Signed APK — 2026-12-15
+
+- مالک نے واضح طور پر موجودہ GitHub build کی جانچ اور کامیاب verification کے بعد اسی تازہ ترین Green Office Theme/System Dark Mode/Vector Icon source سے APK فراہم کرنے کی درخواست کی ہے۔
+- بنیادی CI run `49515935565`، commit `2f2bcdb8527f9b19c8101c4b3f3efafa1e98ecbe` پر Unit Tests، Debug Lint، Release Compilation/Lint، Android Emulator Test، Backend Tests اور D1 Tests کامیاب ہونے کے بعد ہی APK workflow شروع ہو۔
+- صرف ایک `Business-Manager-Pro.apk` تیار ہو؛ repository میں پہلے سے محفوظ owner-selected private signing secrets اور certificate fingerprint کی موجودہ workflow checks لازم ہیں۔ کوئی signing key/password ظاہر یا commit نہ ہو۔
+- APK کا package ID `com.awasigogera.business`، signing certificate، database اور existing business data برقرار رہیں۔ APK install/launch اور API 23/34/36 compatibility checks مکمل ہونے اور artifact upload کامیاب ہونے کے بعد ہی download link دیں۔
+- یہ owner authorization سابقہ صرف-theme-change کے لیے APK نہ بنانے والی ہدایت کو اس موجودہ APK request کی حد تک supersede کرتی ہے؛ AAB یا اضافی APK variants پھر بھی ممنوع ہیں۔
