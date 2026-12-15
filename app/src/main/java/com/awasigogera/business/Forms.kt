@@ -317,6 +317,8 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                             } else record
                         }
                         store.writeVendorProduct(finalVendor,stock)
+                    },{ error ->
+                        toast("Vendor product error: "+(error.message?:error.javaClass.simpleName))
                     }) { (_,stockId) ->
                         stack.removeAt(stack.lastIndex)
                         panel.removeAllViews()
