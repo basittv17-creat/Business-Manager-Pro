@@ -2,6 +2,7 @@ package com.awasigogera.business
 
 import android.widget.EditText
 import android.view.View
+import android.os.Build
 import android.view.autofill.AutofillManager
 import android.widget.PopupMenu
 import android.widget.Button
@@ -73,15 +74,17 @@ fun MainActivity.loginPage() {
 private fun EditText.secretChars()=CharArray(length()).also { text.getChars(0,length(),it,0) }
 private fun EditText.protect() {
     isSaveEnabled=false
-    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+    if(Build.VERSION.SDK_INT>=26) importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     setTextIsSelectable(false)
 }
 private fun EditText.allowPasswordManager(vararg hints:String) {
-    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_YES
-    setAutofillHints(*hints)
+    if(Build.VERSION.SDK_INT>=26) {
+        importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_YES
+        setAutofillHints(*hints)
+    }
 }
 private fun MainActivity.commitPasswordManagerSave() {
-    getSystemService(AutofillManager::class.java)?.commit()
+    if(Build.VERSION.SDK_INT>=26) getSystemService(AutofillManager::class.java)?.commit()
 }
 internal fun validNewPassword(chars:CharArray)=chars.size in 6..128 && chars.none { it.isISOControl() } && chars.any { !it.isWhitespace() }
 internal fun authFailureMessage(error:Throwable,login:Boolean):String=when(error) {
@@ -139,7 +142,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
             feedback.visibility=View.VISIBLE
         }
         label("Use your Business Manager Pro password. Never enter a Gmail password.",14)
-        label("Google Password Manager can save and autofill your app login when enabled.",13)
+        if(Build.VERSION.SDK_INT>=26) label("Google Password Manager can save and autofill your app login when enabled.",13)
         val email=field("Email *",address,33).apply {
             if(!bootstrap) allowPasswordManager(View.AUTOFILL_HINT_USERNAME,View.AUTOFILL_HINT_EMAIL_ADDRESS)
             isEnabled=!bootstrap
@@ -269,7 +272,8 @@ fun MainActivity.privacy() {
 }
 fun MainActivity.about() {
     body.label("Business Manager Pro",24)
-    body.label("Version 1.0.0 • Private Android edition\ncom.awasigogera.business")
+    val info=packageManager.getPackageInfo(packageName,0)
+    body.label("Version "+(info.versionName?:"Unknown")+" • Private Android edition\n"+packageName)
 }
 fun MainActivity.accountMenu() {
     val u=user?:return

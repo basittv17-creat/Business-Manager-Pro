@@ -7,10 +7,10 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'com.awasigogera.business'
-        minSdk 26
+        minSdk 23
         targetSdk 35
         versionCode = Integer.parseInt(System.getenv('BMP_VERSION_CODE') ?: '1')
-        versionName '1.0.0'
+        versionName = System.getenv('BMP_VERSION_NAME') ?: '1.0.0'
     }
     def signingFile = System.getenv('BMP_SIGNING_FILE')
     if (signingFile) {
@@ -29,12 +29,15 @@ android {
         buildTypes.release.signingConfig signingConfigs.ownerRelease
     }
     compileOptions {
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.3"
+    implementation "org.bouncycastle:bcprov-jdk15to18:1.87"
     implementation "androidx.work:work-runtime:2.9.1"
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'

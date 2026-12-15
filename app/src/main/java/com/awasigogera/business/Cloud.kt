@@ -7,6 +7,11 @@ import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
+import java.security.NoSuchAlgorithmException
+import org.bouncycastle.crypto.PBEParametersGenerator
+import org.bouncycastle.crypto.digests.SHA256Digest
+import org.bouncycastle.crypto.generators.PKCS5S2ParametersGenerator
+import org.bouncycastle.crypto.params.KeyParameter
 
 internal data class Identity(val email:String,val admin:Boolean,val until:Long,val change:Boolean=false)
 internal class Denied:Exception()
@@ -14,10 +19,26 @@ internal class Quota:Exception()
 internal class Conflict:Exception()
 internal class Unavailable:Exception()
 
-internal fun stretch(email:String,input:CharArray):String {
-    val spec=PBEKeySpec(input,("BusinessManagerPro/v1/"+email).toByteArray(),600000,256)
+// Android 6/7 do not supply this SecretKeyFactory algorithm. Use the same
+// standard PBKDF2-HMAC-SHA256 derivation through the bundled lightweight API,
+// without installing a global security provider or changing account proofs.
+internal fun legacyPasswordProof(input:CharArray,salt:ByteArray):ByteArray {
+    val bytes=PBEParametersGenerator.PKCS5PasswordToUTF8Bytes(input)
     return try {
-        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
+        val generator=PKCS5S2ParametersGenerator(SHA256Digest())
+        generator.init(bytes,salt,600000)
+        (generator.generateDerivedMacParameters(256) as KeyParameter).key
+    } finally { bytes.fill(0) }
+}
+internal fun stretch(email:String,input:CharArray):String {
+    val salt=("BusinessManagerPro/v1/"+email).toByteArray(Charsets.UTF_8)
+    val spec=PBEKeySpec(input,salt,600000,256)
+    return try {
+        val proof=try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } catch(_:NoSuchAlgorithmException) { legacyPasswordProof(input,salt) }
+        try { proof.joinToString("") { "%02x".format(it) } }
+        finally { proof.fill(0) }
     } finally { input.fill(' ');spec.clearPassword() }
 }
 internal class Cloud(context:Context,private val vault:Vault=Vault(),

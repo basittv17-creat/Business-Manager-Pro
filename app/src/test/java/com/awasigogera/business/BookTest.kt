@@ -20,6 +20,19 @@ class BookTest {
         assertEquals(1,Book(rows-sale+sale.copy(stock=0)).left(stock))
         assertTrue(b.alerts(Kind.Stock,java.time.LocalDate.now(),7).isEmpty())
     }
+    @Test fun olderAndroidPasswordProofMatchesExistingProtocol() {
+        for(password in listOf("test-password-123","اردو-test-123","Latin-é-123")) {
+            val salt="BusinessManagerPro/v1/fixture@example.test".toByteArray(Charsets.UTF_8)
+            val chars=password.toCharArray()
+            val spec=javax.crypto.spec.PBEKeySpec(chars,salt,600000,256)
+            try {
+                val expected=javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+                assertArrayEquals(expected,legacyPasswordProof(chars,salt))
+                assertEquals(expected.joinToString("") { "%02x".format(it) },stretch("fixture@example.test",chars))
+                assertTrue(chars.all { it==' ' })
+            } finally { spec.clearPassword(); chars.fill(' ') }
+        }
+    }
     @Test fun invalid() {
         for(extra in listOf(receipt.copy(id=7),receipt.copy(id=7,price=81),sale.copy(id=7))) {
             assertThrows(IllegalArgumentException::class.java) { Book(rows+extra).validate(extra) }

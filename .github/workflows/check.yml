@@ -109,7 +109,9 @@ jobs:
           trap 'rm -f "$BMP_SIGNING_FILE"' EXIT
           printf '%s' "$BMP_KEYSTORE_B64" | base64 --decode > "$BMP_SIGNING_FILE"
           unset BMP_KEYSTORE_B64
-          export BMP_VERSION_CODE="$((GITHUB_RUN_NUMBER + 1))"
+          export BMP_VERSION_CODE="$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))"
+          export BMP_VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          [[ "$GITHUB_RUN_ATTEMPT" -lt 1000 && "$BMP_VERSION_CODE" -le 2100000000 ]]
           gradle :app:assembleRelease --no-daemon --no-configuration-cache --console=plain
           cp app/build/outputs/apk/release/app-release.apk build-artifacts/Business-Manager-Pro.apk
           chmod 644 build-artifacts/Business-Manager-Pro.apk
@@ -128,7 +130,10 @@ jobs:
             echo "::error::Private signing certificate fingerprint is missing or does not match the owner's selected certificate."
             exit 1
           fi
-          grep -q "versionCode='$((GITHUB_RUN_NUMBER + 1))'" build-apk-info.txt
+          grep -q "versionCode='$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))'" build-apk-info.txt
+          grep -Fq "versionName='1.0.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}'" build-apk-info.txt
+          grep -Fq "sdkVersion:'23'" build-apk-info.txt
+          grep -Fq "targetSdkVersion:'35'" build-apk-info.txt
           wc -c < "$apk"
           sha256sum "$apk"
       - name: Enable emulator acceleration
@@ -146,6 +151,23 @@ jobs:
             adb shell am start -W -n com.awasigogera.business/.MainActivity | tee build-launch.txt
             grep -q '^Status: ok' build-launch.txt
             adb shell pidof com.awasigogera.business
+      - name: Android 6 compatibility (API 23)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash checks/compat-device.sh
+      - name: Android 17 compatibility (API 37)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 37
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disable-animations: true
+          script: bash checks/compat-device.sh
       - uses: actions/upload-artifact@v4
         with:
           name: business-manager-pro-private-signed-apk

@@ -292,7 +292,7 @@ open class MainActivity:Activity() {
         it.background=shape(Gold.card); it.minimumHeight=dp(48)
         it.setPadding(dp(10),dp(8),dp(10),dp(8))
         it.contentDescription=title
-        it.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+        if(android.os.Build.VERSION.SDK_INT>=26) it.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
         add(it)
     }
     fun Box.calendar(title:String,value:String):Button {
