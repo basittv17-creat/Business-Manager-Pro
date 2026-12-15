@@ -9,7 +9,7 @@ on:
         default: false
 concurrency:
   group: business-manager-pro-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:

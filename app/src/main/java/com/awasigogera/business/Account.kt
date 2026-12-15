@@ -4,6 +4,15 @@ import android.widget.EditText
 import android.view.View
 import android.view.autofill.AutofillManager
 import android.widget.PopupMenu
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.ProgressBar
+import android.widget.LinearLayout
+import android.graphics.Color
+import android.content.res.ColorStateList
+import android.text.method.PasswordTransformationMethod
+import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
 
 fun MainActivity.overflow(anchor:View) {
     val menu=PopupMenu(this,anchor)
@@ -50,10 +59,13 @@ fun MainActivity.loginPage() {
             more.contentDescription="More"
         }
         box(card=true).apply {
-            label("Welcome",26)
-            label("Private workspace • Employees create their own accounts. Authorized Admins can review synchronized business records.")
-            btn("Sign Up",true) { go { auth("signup") } }
-            btn("Log In") { go { auth("login") } }
+            label("BUSINESS MANAGER PRO",13)
+            label("Welcome",30)
+            label("Your business. Organized.",19)
+            label("Sign in to manage customer accounts, sales and payments.")
+            btn("Log In",true) { go { auth("login") } }
+            btn("Sign Up") { go { auth("signup") } }
+            label("Private workspace • Employees create their own accounts. Authorized Admins can review synchronized business records.",13)
         }
         btn("Privacy Policy") { go { privacy() } }
     }
@@ -72,6 +84,17 @@ private fun MainActivity.commitPasswordManagerSave() {
     getSystemService(AutofillManager::class.java)?.commit()
 }
 internal fun validNewPassword(chars:CharArray)=chars.size in 6..128 && chars.none { it.isISOControl() } && chars.any { !it.isWhitespace() }
+internal fun authFailureMessage(error:Throwable,login:Boolean):String=when(error) {
+    is Denied -> if(login) "Login failed. Check your email, app password and login type. If correct, contact the administrator to check account access."
+        else "Access denied. Check your credentials or sign in again."
+    is java.net.SocketTimeoutException -> "Network timeout. Check your internet connection and try again."
+    is java.io.IOException -> "Network error. Check your internet connection and try again."
+    is Quota -> "Too many requests or service limit reached. Try again later."
+    is Unavailable -> "Server temporarily unavailable. Please try again later."
+    is Conflict -> "The account or request conflicts with an existing record. Check your details."
+    is IllegalArgumentException -> error.message ?: "Check the information entered."
+    else -> "Unable to complete authentication. Please try again."
+}
 private fun MainActivity.auth(mode:String,address:String="") {
     val admin=mode=="admin"
     val login=admin||mode=="login"
@@ -85,15 +108,38 @@ private fun MainActivity.auth(mode:String,address:String="") {
             more=btn("⋮") { overflow(more) }
             more.contentDescription="More"
         }
+        val authCard=box(card=true)
+        with(authCard) {
         label(when(mode) {
             "admin"->"Admin Login"
             "bootstrap"->"First-time Admin Setup"
             "signup"->"Sign Up"
             "change"->"Change Password"
             else->"Employee Login"
-        },24)
-        label("Use your Business Manager Pro password. Never enter a Gmail password.")
-        label("If Google Password Manager is enabled on this phone, it can offer to save and autofill this app login.")
+        },28)
+        label(if(login) "Welcome back. Sign in to your workspace." else "Secure access to your business workspace.",16)
+        val progressRow=box(true).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            visibility=View.GONE
+        }
+        val spinner=ProgressBar(this@auth).apply {
+            isIndeterminate=true
+            indeterminateTintList=ColorStateList.valueOf(Color.parseColor("#9A7429"))
+            contentDescription="Authentication loading"
+        }
+        progressRow.addView(spinner,LinearLayout.LayoutParams(dp(36),dp(36)).apply { marginEnd=dp(10) })
+        progressRow.label("Please wait…",16)
+        val feedback=label("",15).apply {
+            visibility=View.GONE
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        fun showFeedback(message:String) {
+            feedback.text=message
+            feedback.setTextColor(Color.parseColor("#A33B28"))
+            feedback.visibility=View.VISIBLE
+        }
+        label("Use your Business Manager Pro password. Never enter a Gmail password.",14)
+        label("Google Password Manager can save and autofill your app login when enabled.",13)
         val email=field("Email *",address,33).apply {
             if(!bootstrap) allowPasswordManager(View.AUTOFILL_HINT_USERNAME,View.AUTOFILL_HINT_EMAIL_ADDRESS)
             isEnabled=!bootstrap
@@ -122,7 +168,32 @@ private fun MainActivity.auth(mode:String,address:String="") {
             }
         }
         val repeat=if(!login)field("Confirm app password *","",129).apply { protect() } else null
-        btn(when {login->"Log In";bootstrap->"Create Admin";change->"Change password";else->"Create account"},true) {
+        val visibilityToggle=CheckBox(this@auth).apply {
+            text="Show password"
+            minHeight=dp(48)
+            setOnCheckedChangeListener { _,checked ->
+                val end=pass.selectionEnd.coerceAtLeast(0)
+                pass.transformationMethod=if(checked) null else PasswordTransformationMethod.getInstance()
+                pass.setSelection(end.coerceAtMost(pass.length()))
+            }
+        }
+        add(visibilityToggle)
+        val submitTitle=when {login->"Log In";bootstrap->"Create Admin";change->"Change password";else->"Create account"}
+        lateinit var submit:Button
+        val inputs=listOfNotNull(email,bootstrapCode,name,current,pass,repeat,visibilityToggle)
+        val enabledBefore=inputs.map { it.isEnabled }
+        fun setSubmitting(active:Boolean) {
+            progressRow.visibility=if(active) View.VISIBLE else View.GONE
+            submit.isEnabled=!active
+            submit.text=if(active) { if(login) "Signing in…" else "Please wait…" } else submitTitle
+            inputs.forEachIndexed { i,v -> v.isEnabled=!active && enabledBefore[i] }
+            if(active) {
+                feedback.visibility=View.GONE
+                (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(pass.windowToken,0)
+                progressRow.announceForAccessibility(if(login) "Signing in" else "Please wait")
+            }
+        }
+        submit=btn(submitTitle,true) {
             val e=normalized()
             val display=name?.text?.toString()?.trim().orEmpty()
             val setupCode=bootstrapCode?.text?.toString()?.trim()?.lowercase().orEmpty()
@@ -130,9 +201,9 @@ private fun MainActivity.auth(mode:String,address:String="") {
             val other=repeat?.secretChars()
             val prev=current?.secretChars()
             val error=when{
-                !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()->"Check email"
+                !android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()->"Enter a valid email address."
                 name!=null && display.length !in 2..100->"Check name"
-                input.isEmpty() || input.size>128->"Check app password"
+                input.isEmpty() || input.size>128->"Enter your app password (maximum 128 characters)."
                 !login && !validNewPassword(input)->"Use 6–128 characters for your app password"
                 bootstrap && !setupCode.matches(Regex("[0-9a-f]{64}"))->"Enter the one-time Admin setup code"
                 other!=null && !input.contentEquals(other)->"Passwords do not match"
@@ -140,23 +211,30 @@ private fun MainActivity.auth(mode:String,address:String="") {
                 else->null
             }
             other?.fill(' ')
-            if(error!=null) { input.fill(' ');prev?.fill(' ');toast(error);return@btn }
-            work({
+            if(error!=null) { input.fill(' ');prev?.fill(' ');showFeedback(error);return@btn }
+            setSubmitting(true)
+            workWithFailure({
                 try {
                     when {
-                        login->cloud.login(e,input,admin)
+                        login->loginForAuth(e,input,admin)
                         bootstrap->cloud.bootstrapAdmin(e,setupCode,input)
                         change->{cloud.changePassword(e,requireNotNull(prev),input);null}
                         else->{val loginPassword=input.copyOf();try{cloud.register(e,display,input);cloud.login(e,loginPassword,false)}finally{loginPassword.fill(' ')}}
                     }
                 } finally {input.fill(' ');prev?.fill(' ')}
+            },{ failure ->
+                setSubmitting(false)
+                val message=authFailureMessage(failure,login)
+                if(change && failure is Denied) { cloud.clear(); locked(); toast(message) }
+                else showFeedback(message)
             }) { identity->
+                setSubmitting(false)
                 val saveCredentials=(identity!=null && !identity.change && !bootstrap) || (change && identity==null)
                 if(saveCredentials) commitPasswordManagerSave()
                 listOfNotNull(pass,repeat,current,bootstrapCode).forEach { it.text.clear() }
                 when {
                     identity!=null && identity.change->forceChange(identity)
-                    identity!=null->enter(identity,e)
+                    identity!=null->enter(identity,e) { toast(if(login) "Login successful" else if(signup) "Account created. Login successful" else "Setup complete") }
                     else->{
                         locked()
                         toast(when {change->"Password changed. Sign in again.";mode=="signup"->"Account ready. Log in to your workspace.";else->"Sign in with your updated password."})
@@ -165,6 +243,8 @@ private fun MainActivity.auth(mode:String,address:String="") {
             }
         }
         if(change)btn("Logout") { signOut() }
+        if(login) btn("Back") { onBackPressed() }
+        }
     }
 }
 internal fun MainActivity.forceChange(identity:Identity) {

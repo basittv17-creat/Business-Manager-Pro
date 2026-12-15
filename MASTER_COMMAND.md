@@ -907,3 +907,9 @@ Admin panel میں:
 - Customer detail میں مجموعی خریداری، وصولی اور بقایا کے ساتھ تمام خریداریوں کے الگ cards، product/date/price/received/pending، ہر sale کا receive-payment اور transaction shortcut، اور receipt history دکھائیں۔ Pending Payments میں صرف مثبت balances اور unpaid purchases count دکھائیں۔
 - Golden UI کو soft ivory، muted gold، rounded cards، readable spacing اور واضح button hierarchy سے بہتر کریں۔ Home کے تین بنیادی actions اور تمام سابقہ tools/security برقرار رکھیں۔
 - Regression tests: دو sales ایک customer، الگ balances، partial/full receipts، overpayment rejection، SQLite reopen، UI payment shortcuts، اور Worker sync سے نئی device پر دونوں sales اور متعلقہ receipts restore۔ حقیقی CI کے بغیر APK یا live production testing کامیاب نہ بتائیں۔
+
+### 27.15.14 Premium authentication UI — 2026-12-15
+- Welcome, employee/admin login, signup and password-change UI کو existing gold/ivory theme میں واضح card layout اور readable text کے ساتھ بہتر کریں۔ Password visibility toggle default masked ہو؛ Google Password Manager hints اور successful-only save برقرار رہیں۔
+- Valid submit پر circular indeterminate progress اور Signing in… دکھائیں، fields اور submit disable کریں، duplicate attempts روکیں، completion پر controls restore کریں۔ Workspace render ہونے کے بعد Login successful دکھائیں۔
+- Invalid email format، missing password، network/timeout، server unavailable، quota اور credentials/account access failure کے واضح الگ پیغامات دکھائیں؛ 401/403 پر غلط email یا غلط password الگ سے فرض نہ کریں، account enumeration protection برقرار رکھیں۔ Failed login form قابل retry رہے۔
+- Robolectric میں loading، disabled duplicate submit، invalid email، denied، timeout، server failure اور success navigation test کریں۔ Existing Build کو نئی push پر خودکار cancel نہ کریں (workflow cancel-in-progress=false)؛ testing APK gates برقرار رہیں۔ کوئی cloud production deployment یا paid service نہیں۔

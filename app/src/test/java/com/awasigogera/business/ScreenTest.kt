@@ -36,6 +36,15 @@ class LocalEmployeeScreen:MainActivity() {
     }
 }
 
+class LoginFeedbackScreen:MainActivity() {
+    var loginError:Throwable?=Denied()
+    override fun startSession() { locked() }
+    internal override fun loginForAuth(email:String,password:CharArray,admin:Boolean):Identity {
+        loginError?.let { throw it }
+        return Identity(email,admin,System.currentTimeMillis()+1800000L)
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],manifest=Config.NONE,qualifiers="w320dp-h568dp")
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
@@ -66,6 +75,45 @@ class ScreenTest {
         val button=views().filterIsInstance<Button>().first { it.text.toString().startsWith(label) }
         assertTrue(button.performClick())
         waitForData()
+    }
+    @Test fun premiumLoginShowsLoadingAndUsefulFailureThenAllowsRetry() {
+        val controller=Robolectric.buildActivity(LoginFeedbackScreen::class.java).setup()
+        val fixture=controller.get()
+        a=fixture
+        waitForData()
+        try {
+            click("Log In")
+            input("Email *","bad-email")
+            input("App password *","test-only-password")
+            click("Log In")
+            assertTrue(views().any { it.text.toString()=="Enter a valid email address." })
+            input("Email *","login-feedback@example.test")
+            val submit=views().filterIsInstance<Button>().first { it.text.toString()=="Log In" }
+            assertTrue(submit.performClick())
+            assertFalse(submit.isEnabled)
+            assertEquals("Signing in…",submit.text.toString())
+            assertTrue(views().any { it.text.toString()=="Please wait…" && it.isShown })
+            waitForData()
+            assertTrue(submit.isEnabled)
+            assertTrue(views().any { it.text.toString().contains("Check your email, app password and login type") })
+            fixture.loginError=java.net.SocketTimeoutException()
+            click("Log In")
+            assertTrue(views().any { it.text.toString().contains("Network timeout") })
+            fixture.loginError=Unavailable()
+            click("Log In")
+            assertTrue(views().any { it.text.toString().contains("Server temporarily unavailable") })
+            fixture.loginError=null
+            click("Log In")
+            assertEquals("login-feedback@example.test",a.user?.email)
+            assertTrue(views(a.body).any { it.text.toString()=="Create New Account" })
+            assertEquals("Login successful",org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun authenticationFailureCategoriesDoNotGuessCredentialDetails() {
+        assertTrue(authFailureMessage(Denied(),true).contains("email, app password"))
+        assertTrue(authFailureMessage(java.io.IOException(),true).contains("Network error"))
+        assertTrue(authFailureMessage(Quota(),true).contains("Too many requests"))
+        assertTrue(authFailureMessage(Unavailable(),true).contains("Server temporarily unavailable"))
     }
     @Test fun defaultScreenIsLocked() {
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup()

@@ -26,6 +26,7 @@ private object Gold {
 typealias Box=LinearLayout
 open class MainActivity:Activity() {
     internal val cloud by lazy { Cloud(applicationContext) }
+    internal open fun loginForAuth(email:String,password:CharArray,admin:Boolean)=cloud.login(email,password,admin)
     internal var user:Identity?=null
     internal var owner=""
     lateinit var navigation:Box
@@ -99,7 +100,7 @@ open class MainActivity:Activity() {
         navigation.visibility=View.GONE; toolbar.visibility=View.GONE
         root { loginPage() }
     }
-    internal fun enter(u:Identity,scope:String) {
+    internal fun enter(u:Identity,scope:String,onReady:()->Unit={}) {
         require(!u.change && u.email==scope)
         if(::store.isInitialized) {
             val old=store
@@ -115,7 +116,7 @@ open class MainActivity:Activity() {
         scheduleAutoSync()
         configureNavigation(u)
         navigation.visibility=View.VISIBLE; toolbar.visibility=View.VISIBLE
-        refresh { root { if(u.admin) dashboard() else employeeHome() }; if(cloud.online) synchronize() else enqueuePending(false) }
+        refresh { root { if(u.admin) dashboard() else employeeHome() }; onReady(); if(cloud.online) synchronize() else enqueuePending(false) }
     }
     internal fun configureNavigation(identity:Identity) {
         navigation.removeAllViews()
@@ -189,7 +190,8 @@ open class MainActivity:Activity() {
         AlertDialog.Builder(this).setMessage(msg).setNegativeButton("Cancel",null)
             .setPositiveButton("Confirm") { _,_-> if(!busy) action() }.show()
     }
-    fun <T> work(task:()->T,done:(T)->Unit) {
+    fun <T> work(task:()->T,done:(T)->Unit) = workWithFailure(task,null,done)
+    internal fun <T> workWithFailure(task:()->T,onFailure:((Throwable)->Unit)?,done:(T)->Unit) {
         if(busy) return
         busy=true
         loading.visibility=View.VISIBLE
@@ -199,6 +201,7 @@ open class MainActivity:Activity() {
                 busy=false
                 loading.visibility=View.GONE
                 if(!isDestroyed) result.fold(done) {
+                    if(onFailure!=null) { onFailure(it); return@runOnUiThread }
                     if(it is Unavailable || it is Quota || it is java.io.IOException || it is Conflict) {
                         syncFailed=true
                         syncStatus="Failed"
