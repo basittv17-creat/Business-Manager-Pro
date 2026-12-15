@@ -965,3 +965,113 @@ Admin panel میں:
 - Create New Account پہلے existing customers کی searchable list دکھائے؛ ہر customer کے نام اور mobile کے ساتھ account select action ہو۔ اوپر واضح search field اور نیچے round Plus button ہو۔ Plus سے ایک ہی آسان form میں Customer Name، Mobile، optional Address، Product Name/Manual Product، Choose from Vendors، Vendor Price/Cost، Selling Price اور Pending Payment درج ہوں۔ Vendor product منتخب کرنے پر product name، supplier، mobile، purchase price اور available quantity خود ظاہر ہوں؛ Selling Price editable رہے۔ Save پر customer اور پہلی sale ایک SQLite transaction میں محفوظ ہوں؛ صرف customer profile بنانا بھی ممکن ہو۔ Existing customer منتخب کرنے پر نئی الگ Sale اسی customer کے ساتھ محفوظ ہو۔
 - Robolectric tests میں چار employee home actions، Vendors search/add/edit، supplier linking، quantity decrement، unavailable/expired stock rejection، existing customer search، customer Plus، combined customer+sale save اور pending balance verify کریں۔ Store tests میں atomic rollback، vendor balance، encrypted Gmail password اور sync payload سے secret exclusion verify کریں۔ کوئی Worker production deployment، D1 migration، paid service، AAB یا Play Store publishing نہ ہو۔
 - مکمل source، tests اور اس section کو main پر push کریں۔ GitHub CI کے حقیقی نتائج کے بغیر tests کامیاب قرار نہ دیں۔
+
+### 27.15.23 Employee Home کو تین بنیادی بٹنوں تک آسان بنانا، مکمل Dashboard، Vendor Product Purchase اور Customer Sale/Copy Flow — 2026-12-15
+
+**اہم execution order**
+- سب سے پہلے اسی repository کی تازہ ترین `main` branch سے `MASTER_COMMAND.md` شروع سے آخر تک مکمل پڑھیں؛ اس section سمیت تمام سابقہ approved requirements، خاص طور پر Admin Panel، local encrypted Gmail secret، sync، data preservation، free-service restrictions اور testing/APK policy نافذ رہیں گی۔ پھر تازہ ترین main source، Android model/store، Worker/D1 schema، tests اور GitHub Actions workflow پڑھیں۔ کسی پرانے checkout یا پچھلے commit کو بنیاد نہ بنائیں۔
+- موجودہ main پر آخری دیکھی گئی CI run **49498365580** میں backend jobs کامیاب مگر Android `:app:testDebugUnitTest` ناکام ہوا تھا: `ScreenTest.vendorCatalogAndCustomerPlusFlowUseSavedVendorStock` کو Robolectric میں `AndroidKeyStore not found` ملا۔ نئی UI coding سے پہلے اس baseline failure کی اصل وجہ حل کریں۔ Test-only injected deterministic AES key/Vault یا مناسب Robolectric test implementation استعمال کریں؛ production میں AndroidKeyStore AES-GCM کو کبھی disable، replace یا weaken نہ کریں۔ پہلے پرانے tests green کریں، پھر نئی تبدیلیاں شامل کریں۔
+- یہ ایک UI/workflow redesign ہے، data reset یا feature deletion نہیں۔ موجودہ Admin Panel، Admin Login، employee isolation، existing customer/vendor/sale/stock/payment/receipt/expense/report records، offline SQLite، sync queue، audit، retry، Cloudflare security اور تمام منظور شدہ business rules برقرار رکھیں۔ پرانا business data migrate کریں؛ database delete/recreate یا destructive migration ممنوع ہے۔
+
+**A. Employee Account کھلتے ہی صرف تین بنیادی choices**
+- کامیاب Employee Login کے بعد initial Employee Home پر صرف تین واضح، خوبصورت اور آسان بٹن/cards ہوں، اسی ترتیب سے:
+  1. **Customers**
+  2. **Vendors**
+  3. **Dashboard**
+- موجودہ `Create New Account`، `All Accounts` اور duplicate/چوتھا `Vendors` home actions الگ الگ نہ دکھائیں۔ ان کی صلاحیتیں ختم نہ ہوں؛ Customers کے اندر customer list/search اور Plus کے ذریعے نیا customer بنے، جبکہ تمام سابقہ tools Dashboard میں دستیاب ہوں۔
+- Employee screens پر پرانی bottom navigation row (Dashboard/Sale/History/Menu) اور toolbar کے اضافی Search/Update/More quick buttons کو چھپا کر صرف صاف role title `EMPLOYEE ACCOUNT` دکھائیں۔ Sync، global search، More/Account menu، settings، logout اور تمام متعلقہ actions Dashboard کے اندر واضح cards/sections سے قابل رسائی ہوں۔ Loading indicator برقرار رہے۔ Admin کا toolbar، Admin Panel اور Admin navigation پہلے جیسے محفوظ رہیں؛ Admin UI میں یہ Employee redesign لاگو نہ کریں۔
+- Home سے Customers دبانے پر customer directory، Vendors دبانے پر vendor-product catalog، Dashboard دبانے پر مکمل business dashboard کھلے۔ Back navigation ہمیشہ Home/پچھلے صفحے پر درست واپس آئے۔
+
+**B. Dashboard میں تمام سابقہ اور نئے functions**
+- موجودہ Dashboard metrics، calendar/date filter، expiry alerts، pending payments، profit/sales/vendor due calculations اور reports حذف یا کم نہ کریں۔
+- Dashboard کو مرکزی navigation hub بنائیں اور sections/cards شامل کریں تاکہ تمام سابقہ features وہاں سے دستیاب ہوں:
+  - Customers: customer directory، add customer، all customer accounts، customer history/details۔
+  - Vendors: vendor product catalog، vendor profiles/ledger۔
+  - Sales: New Sale، Sales History، Pending Payments، customer receipts/receive payment۔
+  - Inventory & Purchases: Stock، purchase records، Expenses، Vendor Payments، stock details۔
+  - Reports: موجودہ تمام Sales، Profit & Loss، Customer Due، Vendor Due، Stock، Expenses اور Purchases reports۔
+  - Settings & Account: currency/alert settings، existing global search، manual sync/update، sync status/pending/error details، account/profile/logout اور موجودہ authorized admin-access action۔
+- Dashboard میں موجودہ metrics اور alerts کے اوپر/نیچے ترتیب صاف رکھیں۔ Buttons ایک ہی مقصد کے لیے duplicate نہ ہوں، labels عام صارف کے لیے آسان ہوں۔ ہر action اپنے موجودہ function/page کو کھولے، placeholder یا inert button نہ ہو۔
+- اگر کوئی پرانا function پہلے صرف bottom navigation یا overflow سے کھلتا تھا تو اسے Dashboard میں مناسب section میں منتقل کریں؛ اس کا اصل implementation، permissions اور data behavior برقرار رکھیں۔
+
+**C. Vendors — اصل میں Products/Stock کی فہرست**
+- Vendors screen کا بنیادی مطلب vendor سے خریدی گئی products کی فہرست ہے؛ ہر product الگ stock/purchase entry ہے۔ موجودہ `Stock` اور `Vendor` data model/ledger کو reuse کریں، غیر ضروری parallel catalog نہ بنائیں۔
+- Screen پر اوپر واضح search field ہو: `Search by product name, vendor name or number`۔ Search product title، vendor short name اور vendor mobile number تینوں پر کام کرے، case-insensitive ہو اور خالی search پر تمام entries دکھائے۔
+- ہر product card میں:
+  - Product name سب سے بڑا اور نمایاں۔
+  - Available quantity واضح۔
+  - Vendor کا مختصر نام اور mobile چھوٹے متن میں۔
+  - Purchase date اور vendor purchase price واضح مگر ثانوی انداز میں۔
+  - موجودہ vendor payable/paid status جہاں مناسب ہو۔
+- Plus کا گول اور واضح بٹن list کے نیچے/آسان رسائی میں ہو۔ Plus دبانے پر اسی Vendors workflow میں Add Product form کھلے۔
+- Form fields اسی ترتیب سے ہوں:
+  1. Product Name — لازمی۔
+  2. Vendor Name — اختیاری۔
+  3. Vendor Mobile Number — اختیاری، سابقہ functionality برقرار۔
+  4. Date of Buying / Purchase Date — date picker، default device کی آج کی local date، user اسے تبدیل کر سکے۔
+  5. Purchase Price / Vendor Price — اختیاری؛ موجودہ currency اور decimal validation استعمال ہو۔
+  6. Quantity — مثبت integer، default 1، maximum existing model limit کے مطابق۔
+  7. Gmail Address — اختیاری۔
+  8. Gmail Password — اختیاری، masked field اور show/hide control۔
+  9. Note — آخری field، اختیاری۔
+- Product Name کے علاوہ supplier/contact/date/price/Gmail/password/note اختیاری رہیں؛ date default آج اور quantity default 1 ہو۔ اگر Vendor Name/mobile فراہم ہوں تو موجودہ Vendor profile کو محفوظ طریقے سے reuse کریں یا ایک ہی profile بنائیں؛ duplicate profiles سے بچیں۔ Product کو درست Vendor ID سے link کریں۔ Gmail/password نہ ہونے پر بھی product save ہو سکے۔
+- Save کے لیے واضح compact button اوپر دستیاب ہو اور form کے آخر میں گول Save action بھی ہو سکتا ہے، مگر دونوں ایک ہی validated save callback استعمال کریں تاکہ duplicate records نہ بنیں۔ Save کے دوران double tap روکیں۔ کامیابی/ناکامی کا واضح feedback دیں۔
+- Existing Stock ledger کے مطابق purchase total = unit purchase price × quantity، paid/vendor due اور payment history درست رہیں۔ Vendor نام نہ ہو تو موجودہ vendorless-stock business rule کے مطابق entry handle کریں؛ vendor due غلطی سے create نہ کریں۔ Product edit کرتے وقت پہلے فروخت شدہ quantity، linked sales، purchase date اور payments محفوظ رہیں۔ Sold stock کو ایسا edit/delete نہ ہونے دیں جس سے historical ledger خراب ہو۔
+
+**D. Customers — directory اور Plus**
+- Customers بٹن ایک dedicated searchable directory کھولے۔ سب سے اوپر بڑا، rounded search bar ہو جس کا واضح hint ہو: `Search by customer name or mobile number`۔ نام یا مکمل/جزوی موبائل نمبر دونوں سے live filtering ہو۔
+- فہرست میں ہر customer کا نام نمایاں اور mobile number چھوٹا/ثانوی دکھائیں؛ card دبانے سے اسی customer کا مکمل account/detail/history کھلے۔
+- فہرست کے نیچے/آسان رسائی میں گول Plus button ہو۔ Plus دبانے پر نیا Customer/Sale form کھلے۔ Existing customer select کرنے پر اسی customer کے لیے نئی purchase/sale form کھلے؛ نیا duplicate customer خودکار طور پر نہ بنے۔
+- Empty search، no customers، no match اور offline data کی مناسب واضح حالتیں دکھائیں۔ Existing customer records، IDs، phone numbers اور historical purchases ضائع نہ ہوں۔
+
+**E. New Customer / Purchase form**
+- Fields کی ترتیب:
+  1. Customer Name — لازمی۔
+  2. Customer Phone Number — optional/موجودہ validation کے مطابق۔
+  3. Purchasing Date & Time — default اسی وقت کے Android device کی current local date اور time سے preselect ہو؛ date اور time دونوں user کے لیے editable ہوں۔ Future/past date کی validation موجودہ business policy کے مطابق ہو۔ صرف date دکھا کر time discard نہ کریں۔
+  4. Selling Price — customer کو دی جانے والی قیمت؛ موجودہ currency اور decimal validation۔
+  5. Note — اختیاری۔
+  6. Product mode — دو واضح options: **Manual Product / Add Product Information** اور **Select Product**۔
+- Manual Product میں user اپنی مرضی سے product name اور متعلقہ معلومات درج کر سکے، بغیر stock selection کے۔ Manual product sale کسی غیر موجود stock کو decrement نہ کرے۔
+- Select Product میں اسی Vendor Catalog کے available، non-expired stock products کی scrollable list دکھائیں۔ ہر option میں product name، vendor short name، available quantity، purchase date اور vendor purchase price دکھائیں۔ Search بھی دستیاب ہو۔
+- Product منتخب ہونے پر form میں product name، supplier/vendor، vendor purchase cost، purchase date، available quantity اور vendor Gmail metadata خود populate ہوں۔ Selling Price editable رہے؛ vendor purchase price خود سے بدل کر selling price نہ بنے۔ Vendor credentials form میں عام طور پر ظاہر نہ ہوں۔
+- Stock سے sale کے لیے sold quantity کا واضح selector/input رکھیں، default 1، اور available quantity سے زیادہ منتخب نہ ہونے دیں۔ Save پر stock availability دوبارہ transaction کے اندر validate ہو؛ expired/zero/insufficient stock پر sale reject ہو۔ Sale کے بعد remaining quantity فوراً درست دکھے۔ Existing historical sales کے لیے `Book.left` اور quantity calculations کو backward-compatible رکھیں؛ اگر پہلے quantity ہر Sale record کے حساب سے گھٹتی تھی تو اب `sumOf(sale.qty)` کے مطابق کریں، پرانے records کا default qty=1 محفوظ رہے۔
+- موجودہ Pending Payment/received payment workflow ضائع نہ ہو۔ اگر form میں payment status capture ہوتا ہے تو Selling Price کے ساتھ موجودہ Paid/Pending یا Amount Received field کو واضح انداز میں رکھیں؛ default اور balance calculation موجودہ business logic سے ہم آہنگ ہوں۔ Customer due، vendor due، gross profit، receipt اور payment records کی existing semantics تبدیل نہ ہوں۔
+- New Customer اور اس کی پہلی Sale ایک SQLite transaction میں save ہوں؛ اگر validation/stock write ناکام ہو تو customer آدھا save نہ ہو۔ Existing customer کے لیے صرف اسی customer ID سے sale link ہو۔ Customer صرف profile بنانا چاہے اور product نہ دے تو موجودہ approved customer-only save behavior برقرار رکھا جا سکتا ہے۔
+- Purchase date/time کو حقیقی طور پر persist اور sync کریں۔ Existing `date` field LocalDate parsing/validation کے لیے ہے؛ اسے ISO datetime میں تبدیل کرکے پرانا date parser نہ توڑیں۔ اگر موجودہ model میں time field نہیں تو dedicated optional `purchaseTime`/timestamp field شامل کریں، SQLite میں additive backward-compatible migration کریں اور ضرورت کے مطابق Worker/D1 schema/API/sync payload بھی version-safe انداز میں update کریں۔ پرانے records کے لیے وقت خالی یا واضح default رکھیں؛ جعلی historical time نہ بنائیں۔ Device local timezone استعمال کریں، hard-coded UTC یا Pakistan offset نہ لگائیں۔
+- Save دبانے کے بعد صرف کامیاب atomic commit پر success dialog/pop-up دکھائیں: **Customer Saved Successfully** یا **Purchase Saved Successfully**۔ ناکامی پر success popup نہ دکھائیں؛ واضح قابلِ عمل error دکھائیں۔
+
+**F. Save Success Popup اور explicit Copy Details**
+- کامیاب customer purchase کے بعد واضح، readable success dialog کھلے جس میں success heading، customer name، product name، selected vendor، quantity، purchase date/time، selling price اور current pending/paid summary دکھے۔
+- Dialog میں واضح **Copy Details** button ہو۔ یہ button دبانے پر clipboard میں share-ready text copy کرے۔ مثال کی ساخت:
+  - `If you want to log in to [Product Name], use this email:`
+  - `Email: [Vendor Gmail]`
+  - `Password: [Vendor Password]`
+  - اس کے بعد customer/product/purchase کی وہ معلومات جو صارف کو آگے بھیجنے کے لیے مفید ہوں۔
+- Product کے Vendor سے Gmail/password حاصل کریں؛ کسی دوسرے vendor یا customer کے credentials ہرگز نہ اٹھائیں۔ Gmail/password دونوں خالی ہوں تو credentials section omit کریں؛ صرف email ہو تو password line میں جھوٹا/placeholder password نہ لکھیں؛ password اس device پر موجود نہ ہو تو واضح لکھیں `Password is not saved on this device`۔
+- Copy خودکار نہ ہو؛ صرف user کے explicit Copy tap پر ہو۔ Password کو UI میں default masked رکھیں، customer list/history/dashboard میں کبھی plaintext نہ دکھائیں۔ Clipboard content میں secret صرف اسی explicit user action پر شامل ہو۔ Android 13+ پر clipboard ClipDescription میں `EXTRA_IS_SENSITIVE` flag لگائیں جہاں supported ہو؛ copy سے پہلے واضح رکھیں کہ یہ حساس معلومات clipboard میں آئیں گی اور user اسے صرف trusted recipient کو بھیجے۔ Password کو logcat، crash reports، analytics، notifications، screenshots، exports، Admin APIs یا Cloudflare sync میں شامل نہ کریں۔
+- Copy action کے بعد success toast دکھائیں؛ dialog بند ہونے پر credentials کسی دوسرے screen state، saved instance state یا analytics میں نہ رکھیں۔ Clipboard Android کا shared OS surface ہے؛ app یہ guarantee نہ دے کہ دوسری apps اسے نہیں پڑھ سکتیں۔
+
+**G. Credential security، sync اور privacy**
+- Vendor Gmail Password موجودہ Android Keystore AES-GCM Vault کے ذریعے local SQLite میں encrypted رہے۔ Production key AndroidKeyStore سے ہی آئے؛ test key صرف unit/Robolectric injection میں ہو۔
+- Password `Store.shared`، outbox JSON، sync payload، Cloudflare Worker، D1، Admin Panel، reports، CSV/export، backups، logs اور error text میں کبھی نہ جائے۔ Gmail Address کی sync صرف existing approved metadata policy کے مطابق ہو سکتی ہے؛ secret کی sync ممنوع ہے۔ دوسرے device پر secret موجود نہ ہو تو UI یہی واضح کرے۔
+- Existing employee account isolation، role authorization، Admin read-only restrictions، offline functionality، conflict handling، sync queue، audit records اور encrypted local DB برقرار رہیں۔ Secret decrypt صرف اسی employee/device کے authorized explicit UI flow میں ہو۔
+- Clipboard میں password copy کرنا user کی واضح کارروائی ہے؛ اسے Gmail میں login کرنے یا کسی بیرونی account تک خودکار رسائی کے لیے استعمال نہ کریں۔
+
+**H. Automated tests اور quality gates**
+- پہلے موجودہ failing CI baseline درست کریں: run 49498365580 میں Robolectric کا `AndroidKeyStore not found` test setup کا مسئلہ ہے۔ Production Vault کی security کم کیے بغیر injectable test Vault/key کے ذریعے deterministic tests چلائیں۔
+- Android Robolectric/UI tests:
+  - Employee Home پر صرف تین primary buttons اور درست ترتیب؛ old bottom navigation/toolbar quick actions hidden۔
+  - Customers directory name/phone live search، list selection، Plus اور empty state۔
+  - Vendors catalog product/vendor/mobile search، product details، purchase date/price/quantity، Plus، optional fields، edit behavior۔
+  - Vendor Gmail/password local encryption اور `Store.payload()`/outbox میں secret exclusion۔
+  - Manual Product اور Select Product دونوں flows؛ selected vendor details correct populate ہوں۔
+  - Customer purchase date/time device-local default، editability، persistence اور backward-compatible old records۔
+  - Selected stock quantity validation/decrement، zero/expired/insufficient stock rejection، vendor ledger due، customer pending/receipts اور profit calculations۔
+  - Atomic customer+sale rollback، duplicate vendor/customer prevention جہاں matching rules apply ہوں، successful-save dialog اور Copy Details content/credential scoping۔
+  - Dashboard میں تمام legacy actions موجود اور فعال؛ Admin Panel unchanged/read-only۔
+- Store/model/Worker tests: schema migration from every supported old DB version، sync round-trip of purchase date/time, secret excluded from all network payloads, stock quantity math, transaction rollback, D1 validation and employee isolation.
+- Run `:app:testDebugUnitTest`, `:app:lintDebug`, release compile/lint, backend npm tests، D1/Miniflare tests اور workflow کے تمام موجودہ gates۔ ہر test failure درست کریں؛ صرف compilation کو کامیاب test نہ کہیں۔ CI result اسی تازہ commit SHA سے verify کریں۔
+- Existing approved workflow اگر successful full gates کے بعد ایک private-signed testing APK بناتا ہے تو صرف ایک latest installable APK artifact بنائیں؛ APK install/launch smoke tests کامیاب ہوں۔ کوئی AAB، Play Store publishing، paid service، نئی signing key، production credential change یا unrelated refactor نہیں۔
+- Cloudflare Worker/D1 source changes اگر datetime sync کے لیے ناگزیر ہوں تو صرف repository میں versioned source/migration push کریں؛ production Worker deploy یا live D1 mutation الگ explicit owner approval کے بغیر نہ کریں۔
+- تمام implementation، migration، tests اور اس section کی تبدیلیاں صرف latest `main` پر محفوظ طریقے سے commit/push کریں۔ Force push، unrelated commit overwrite، existing data reset یا tests کو skip/disable کرنا ممنوع ہے۔ آخر میں exact commit SHA، changed files، test results، CI run link، APK artifact status اور ہر unresolved limitation واضح رپورٹ کریں۔
