@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
+import javax.crypto.KeyGenerator
 
 class LocalScreen:MainActivity() {
     override fun startSession() {
@@ -24,7 +25,7 @@ class LocalEmployeeScreen:MainActivity() {
         val identity=Identity(email,false,System.currentTimeMillis()+1800000L)
         user=identity
         owner=email
-        store=Store(applicationContext,owner=email,actor=email)
+        store=Store(applicationContext,Vault(KeyGenerator.getInstance("AES").generateKey()),owner=email,actor=email)
         configureWorkspace(identity)
         toolbar.visibility=View.VISIBLE
         refresh { root { employeeHome() } }
