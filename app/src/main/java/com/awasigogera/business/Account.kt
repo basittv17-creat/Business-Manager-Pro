@@ -37,7 +37,7 @@ fun MainActivity.overflow(anchor:View) {
             "Admin"->when {
                 user==null->go {
                     body.label("Admin access",24)
-                    body.btn("Admin Login",true) { go { auth("admin","basittv01@gmail.com") } }
+                    body.btn("Admin Login",true) { go { auth("admin") } }
                 }
                 user?.admin==true && cloud.online->go {
                     body.label("Admin access",24)
@@ -142,9 +142,15 @@ private fun MainActivity.auth(mode:String,address:String="") {
             feedback.visibility=View.VISIBLE
         }
         label("Use your Business Manager Pro password. Never enter a Gmail password.",14)
-        if(Build.VERSION.SDK_INT>=26) label("Google Password Manager can save and autofill your app login when enabled.",13)
-        val email=field("Email *",address,33).apply {
-            if(!bootstrap) allowPasswordManager(View.AUTOFILL_HINT_USERNAME,View.AUTOFILL_HINT_EMAIL_ADDRESS)
+        if(!admin && Build.VERSION.SDK_INT>=26) label("Google Password Manager can save and autofill your app login when enabled.",13)
+        val email=field("Email *",if(admin) "" else address,33).apply {
+            if(admin) {
+                isSaveEnabled=false
+                if(Build.VERSION.SDK_INT>=26) {
+                    importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    imeOptions=imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                }
+            } else if(!bootstrap) allowPasswordManager(View.AUTOFILL_HINT_USERNAME,View.AUTOFILL_HINT_EMAIL_ADDRESS)
             isEnabled=!bootstrap
             if(change) {
                 keyListener=null
@@ -166,6 +172,9 @@ private fun MainActivity.auth(mode:String,address:String="") {
         val pass=field(if(bootstrap) "Temporary app password *" else if(login) "App password *" else "New app password *","",129).apply {
             protect()
             when {
+                admin->if(Build.VERSION.SDK_INT>=26) {
+                    imeOptions=imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                }
                 login->allowPasswordManager(View.AUTOFILL_HINT_PASSWORD)
                 !bootstrap->allowPasswordManager("newPassword")
             }
@@ -232,7 +241,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
                 else showFeedback(message)
             }) { identity->
                 setSubmitting(false)
-                val saveCredentials=(identity!=null && !identity.change && !bootstrap) || (change && identity==null)
+                val saveCredentials=(!admin && identity!=null && !identity.change && !bootstrap) || (change && identity==null)
                 if(saveCredentials) commitPasswordManagerSave()
                 listOfNotNull(pass,repeat,current,bootstrapCode).forEach { it.text.clear() }
                 when {

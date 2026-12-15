@@ -38,8 +38,12 @@ class LocalEmployeeScreen:MainActivity() {
 
 class LoginFeedbackScreen:MainActivity() {
     var loginError:Throwable?=Denied()
+    var submittedEmail:String?=null
+    var submittedAdmin:Boolean?=null
     override fun startSession() { locked() }
     internal override fun loginForAuth(email:String,password:CharArray,admin:Boolean):Identity {
+        submittedEmail=email
+        submittedAdmin=admin
         loginError?.let { throw it }
         return Identity(email,admin,System.currentTimeMillis()+1800000L)
     }
@@ -107,6 +111,45 @@ class ScreenTest {
             assertEquals("login-feedback@example.test",a.user?.email)
             assertTrue(views(a.body).any { it.text.toString()=="Create New Account" })
             assertEquals("Login successful",org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun adminLoginStartsBlankRequiresManualEmailAndNeverAutofills() {
+        val controller=Robolectric.buildActivity(LoginFeedbackScreen::class.java).setup()
+        val fixture=controller.get()
+        a=fixture
+        waitForData()
+        fun openAdmin() {
+            a.root { a.loginPage() }
+            val more=views().filterIsInstance<Button>().first { it.contentDescription=="More" }
+            assertTrue(more.performClick())
+            val popup=org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
+            val adminItem=(0 until popup.menu.size()).map { popup.menu.getItem(it) }.first { it.title=="Admin" }
+            assertTrue(org.robolectric.Shadows.shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(adminItem))
+            click("Admin Login")
+        }
+        try {
+            openAdmin()
+            val email=views().filterIsInstance<EditText>().first { it.contentDescription=="Email *" }
+            val password=views().filterIsInstance<EditText>().first { it.contentDescription=="App password *" }
+            assertEquals("",email.text.toString())
+            assertEquals("",password.text.toString())
+            assertTrue(email.isEnabled)
+            assertFalse(email.isSaveEnabled)
+            assertFalse(password.isSaveEnabled)
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS,email.importantForAutofill)
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS,password.importantForAutofill)
+            input("App password *","test-only-password")
+            click("Log In")
+            assertNull(fixture.submittedEmail)
+            assertTrue(views().any { it.text.toString()=="Enter a valid email address." })
+            input("Email *","  OWNER@example.test  ")
+            click("Log In")
+            assertEquals("owner@example.test",fixture.submittedEmail)
+            assertEquals(true,fixture.submittedAdmin)
+            assertNull(a.user)
+            openAdmin()
+            assertEquals("",views().filterIsInstance<EditText>().first { it.contentDescription=="Email *" }.text.toString())
+            assertEquals("",views().filterIsInstance<EditText>().first { it.contentDescription=="App password *" }.text.toString())
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun authenticationFailureCategoriesDoNotGuessCredentialDetails() {
