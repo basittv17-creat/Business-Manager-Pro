@@ -432,6 +432,19 @@ class ScreenTest {
             assertTrue(a.store.payload().contains("supplier@example.test"))
             assertFalse(a.store.payload().contains("gmail-secret"))
             assertEquals("gmail-secret",a.store.reveal(vendor).secret)
+            for(query in listOf("capcut","SUPPLIER","12345")) {
+                input("Search by product name, vendor name or number",query)
+                assertTrue(views().any { it.text.toString()=="CapCut Pro" })
+            }
+            input("Search by product name, vendor name or number","absent")
+            assertFalse(views().any { it.text.toString()=="CapCut Pro" })
+            input("Search by product name, vendor name or number","")
+            click("Edit Product")
+            input("Note","Restocked")
+            click("Save")
+            assertEquals("Restocked",a.book[stock.id]!!.notes)
+            assertEquals(stock.date,a.book[stock.id]!!.date)
+            assertEquals(vendor.id,a.book.of(Kind.Vendor).single().id)
 
             a.createEmployeeAccount()
             click("＋")

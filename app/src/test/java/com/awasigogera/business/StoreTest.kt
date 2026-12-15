@@ -148,16 +148,35 @@ class StoreTest {
         assertEquals(1100L,result.customerDue(id))
     }
 
+    private fun android.database.sqlite.SQLiteDatabase.legacyEntries(old:Int) {
+        setForeignKeyConstraintsEnabled(false)
+        try {
+            execSQL("ALTER TABLE entries RENAME TO current_entries")
+            execSQL("""CREATE TABLE entries(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+            name TEXT NOT NULL, phone TEXT NOT NULL, date TEXT NOT NULL,
+            party INTEGER REFERENCES entries(id), stock INTEGER REFERENCES entries(id), bill INTEGER REFERENCES entries(id),
+            qty INTEGER NOT NULL CHECK(qty>0), cost INTEGER NOT NULL CHECK(cost>=0),
+            price INTEGER NOT NULL CHECK(price>=0), paid INTEGER NOT NULL CHECK(paid>=0),
+            start TEXT NOT NULL, expiry TEXT NOT NULL, method TEXT NOT NULL, ref TEXT NOT NULL,
+            notes TEXT NOT NULL, login TEXT NOT NULL, secret TEXT NOT NULL, vendor INTEGER REFERENCES entries(id),
+            created INTEGER NOT NULL DEFAULT (strftime('%s','now')), updated INTEGER NOT NULL)""")
+            if(old>=2) execSQL("ALTER TABLE entries ADD COLUMN address TEXT NOT NULL DEFAULT ''")
+            val columns=rawQuery("SELECT * FROM entries LIMIT 0",null).use { it.columnNames.joinToString(",") }
+            execSQL("INSERT INTO entries SELECT $columns FROM current_entries")
+            execSQL("DROP TABLE current_entries")
+        } finally { setForeignKeyConstraintsEnabled(true) }
+    }
+
     @Test fun legacyV1AndV3PreserveHistory() {
         for(old in listOf(1,3)) {
             Store(context,vault,"legacy$old").use { db ->
                 val id=db.write(Entry(Customer,name="Historic"))
                 db.writableDatabase.apply {
-                    execSQL("ALTER TABLE entries DROP COLUMN purchaseTime")
+                    legacyEntries(old)
                     if(old==1) {
                         for(table in listOf("outbox","object_ids","audit","changes","syncState"))
                             execSQL("DROP TABLE $table")
-                        execSQL("ALTER TABLE entries DROP COLUMN address")
                     }
                     version=old
                 }
@@ -242,7 +261,7 @@ class StoreTest {
         store.writableDatabase.apply {
             execSQL("DROP TABLE outbox")
             execSQL("DROP TABLE object_ids")
-            execSQL("ALTER TABLE entries DROP COLUMN purchaseTime")
+            legacyEntries(2)
             version=2
         }
         store.close()

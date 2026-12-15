@@ -75,7 +75,7 @@ fun MainActivity.detail(id:Long) {
             label(description(e),18); label(summary(e),19)
             if(e.kind!=Customer && e.kind!=Vendor) label(date(e.date)+" "+e.purchaseTime+" • "+e.method)
             if(e.kind==Stock || e.kind==Sale) {
-                label("Unit cost "+money(e.cost)+"  •  Sale price "+money(e.price))
+                label((if(e.kind==Sale) "Cost × "+e.qty+" • " else "Unit cost ")+money(e.cost)+"  •  Sale price "+money(e.price))
                 label(if(e.kind==Sale) "Profit "+money(e.price-e.cost) else "Purchased × "+e.qty)
                 label("Activation "+date(e.start))
                 btn("View credentials") {
@@ -224,7 +224,7 @@ fun MainActivity.dashboard() {
             label("Settings and account",19)
             btn("Global search") { go { listing(null) } }
             btn("Settings") { go { settings() } }
-            if(syncPending) label("Unsynchronized changes or failed sync. Retry with Sync now.")
+            if(syncPending) label("Unsynchronized changes or failed sync. Retry with Sync now.").setTextColor(Gold.alert)
             accountMenu()
             lateinit var more:Button
             more=btn("More") { overflow(more) }

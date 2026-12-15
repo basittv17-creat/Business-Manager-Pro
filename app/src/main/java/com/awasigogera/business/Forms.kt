@@ -77,6 +77,22 @@ fun MainActivity.customerStart() {
     }
 }
 
+private fun MainActivity.purchaseClock(host:Box,initial:String):Button {
+    val format=java.time.format.DateTimeFormatter.ofPattern("HH:mm",java.util.Locale.ROOT)
+    host.label("Purchase Time")
+    lateinit var clock:Button
+    clock=host.btn(initial.ifEmpty { "Set time" }) {
+        val time=if(clock.tag=="") java.time.LocalTime.now() else java.time.LocalTime.parse(clock.tag.toString())
+        android.app.TimePickerDialog(this,{ _,h,m ->
+            val value=java.time.LocalTime.of(h,m).format(format)
+            clock.tag=value
+            clock.text=value
+        },time.hour,time.minute,true).show()
+    }
+    clock.tag=initial
+    return clock
+}
+
 fun MainActivity.customerSaleForm(existing:Entry?) {
     val panel=Box(this).apply { orientation=LinearLayout.VERTICAL }
     go { body.add(panel) }
@@ -95,16 +111,7 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
         val customerPhone=if(existing==null) field("Phone / Contact","",3) else null
         val now=java.time.LocalDateTime.now()
         val purchased=calendar("Purchasing Date",now.toLocalDate().toString())
-        val format=java.time.format.DateTimeFormatter.ofPattern("HH:mm",java.util.Locale.ROOT)
-        var time=now.toLocalTime()
-        label("Purchase Time")
-        lateinit var clock:Button
-        clock=btn(time.format(format)) {
-            android.app.TimePickerDialog(this@customerSaleForm,{ _,h,m ->
-                time=java.time.LocalTime.of(h,m)
-                clock.text=time.format(format)
-            },time.hour,time.minute,true).show()
-        }
+        val clock=purchaseClock(this,now.toLocalTime().toString().take(5))
         val sellingPrice=field("Selling Price","",8194)
         val pendingPayment=field("Pending Payment","",8194)
 
@@ -119,7 +126,7 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
         val vendorSummary=label("Enter a product name or choose an available vendor product.",14)
         val picker=box(card=true)
         picker.visibility=View.GONE
-        val productSearch=picker.field("Search by product name, vendor name or number")
+        val productSearch=picker.field("Search by product name, vendor name or number").apply { hint=contentDescription }
         val productResults=picker.box()
         fun drawProducts() {
             productResults.removeAllViews()
@@ -137,6 +144,7 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                 val supplier=book[stock.party]
                 productResults.btn(stock.name+"  ·  "+(supplier?.name?: "Vendor")+"  ·  Qty "+book.left(stock)+"  ·  "+date(stock.date)+"  ·  "+money(stock.cost)) {
                     selectedStock=stock.id
+                    units.setText("1")
                     productName.isEnabled=false
                     vendorPrice.isEnabled=false
                     productName.setText(stock.name)
@@ -173,6 +181,11 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                 vendorSummary.text="Manual product • enter its vendor cost if applicable."
             }
         }
+        units.changed {
+            val limit=book[selectedStock]?.let(book::left)?:100000
+            val n=units.text.toString().toIntOrNull()?:0
+            units.error=if(n in 1..limit) null else "Enter 1 to $limit units"
+        }
         val summary=label("",16)
         fun updateSummary() {
             summary.text=runCatching {
@@ -184,6 +197,7 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
         }
         listOf(vendorPrice,sellingPrice,pendingPayment,units).forEach { it.changed(::updateSummary) }
         updateSummary()
+        label("Selling price is the total for all units. Vendor cost is per unit.",12)
         label("Pending payment is the amount still to be received. If left blank, the full selling price remains pending.",12)
         saveAction = {
             val prepared:Pair<Entry,Entry?>?=try {
@@ -201,14 +215,14 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                     val due=if(pendingText.isBlank()) price else cents(pendingText)
                     require(due in 0L..price) { "Pending payment cannot exceed selling price" }
                     val quantity=units.text.toString().toIntOrNull()?:0
-                    require(quantity in 1..100000) { "Enter a positive quantity up to 100000" }
+                    require(quantity in 1..100000 && cost<=999999999999L/quantity) { "Check quantity and total cost" }
                     require(purchased.tag!="") { "Select purchase date" }
                     val stock=if(selectedStock==0L) null else book[selectedStock]
                     require(selectedStock==0L || (stock!=null && book.left(stock)>=quantity && !stock.expired)) {
                         "Selected vendor product is no longer available"
                     }
                     Entry(Sale,name=product,party=existing?.id?:0L,stock=stock?.id?:0L,
-                        date=purchased.tag.toString(),purchaseTime=time.format(format),qty=quantity,
+                        date=purchased.tag.toString(),purchaseTime=clock.tag.toString(),qty=quantity,
                         notes=note.text.toString().trim(),cost=cost*quantity,price=price,paid=price-due,vendor=stock?.party?:0L,method="Cash")
                 }
                 require(existing==null || sale!=null) { "Enter a product and selling price" }
@@ -258,7 +272,7 @@ fun MainActivity.vendorCatalog() {
                     (book[stock.party]?.phone?.contains(query,true)==true) ||
                     (book[stock.party]?.ref?.contains(query,true)==true)
             }.sortedBy { it.name.lowercase() }
-            if(products.isEmpty()) results.label("No vendor products yet. Tap + to add a product.")
+            if(products.isEmpty()) results.label(if(query.isBlank()) "No vendor products yet. Tap + to add a product." else "No matching products")
             products.forEach { stock ->
                 val supplier=book[stock.party]
                 results.box(card=true).apply {
@@ -322,6 +336,7 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                 else choose("Choose vendor",vendors.map { it.name+"  ·  "+it.phone }) { index ->
                     val chosen=vendors[index]
                     work({ store.reveal(chosen) }) { record ->
+                        eye.isChecked=false
                         selectedVendorId=record.id
                         vendorName.setText(record.name)
                         vendorPhone.setText(record.phone)
@@ -424,6 +439,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
             var manual=source==0L
             val mode=if(sale) box(true) else null
             val day=if(!profile) calendar(if(sale) "Purchase Date *" else "Date *",e.date) else null
+            val clock=if(sale) purchaseClock(this,if(e.id==0L) java.time.LocalTime.now().toString().take(5) else e.purchaseTime) else null
             val account=if(product) btn("") {} else null
             fun accountLabel() {
                 account?.text=(if(sale) "Customer *" else "Vendor")+"  ·  "+(book[party]?.name?:"Select")
@@ -589,7 +605,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                         "Pending payment cannot exceed the remaining purchase price"
                     }
                     e.copy(name=name.value(),phone=phone.value(),address=address.value(),party=party,vendor=vendor,stock=if(manual) 0 else source,
-                        date=day?.tag?.toString()?:e.date,qty=count,cost=cost.number(),price=price.number(),
+                        date=day?.tag?.toString()?:e.date,purchaseTime=clock?.tag?.toString().orEmpty(),qty=count,cost=cost.number(),price=price.number(),
                         paid=if(sale) price.number()-pendingDue-receipts
                             else if(stock && party==0L && paid.value()=="") cost.number()*count else paid.number(),
                         start=start?.tag?.toString().orEmpty(),expiry=expiry?.tag?.toString().orEmpty(),
@@ -607,6 +623,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
                         else {
                             if(e.id!=0L && stack.size>1) stack.removeAt(stack.lastIndex)
                             go { detail(id) }
+                            if(sale && e.id==0L && !pdf) showSaved(row.party,row.id)
                             if(pdf) output(row.code,listOf(row),"PDF")
                         }
                     }
