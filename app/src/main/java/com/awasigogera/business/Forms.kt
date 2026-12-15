@@ -310,7 +310,7 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                         name=nameOfVendor.ifBlank { supplier?.name ?: matched?.name ?: "Unnamed vendor" },
                         phone=mobile,ref=gmail,secret=gmailPassword) else null
                     val stock=(item?:Entry(Stock)).copy(name=name,party=vendorId,qty=count,cost=cost,price=price)
-                    work({
+                    workWithFailure({
                         val finalVendor=vendorRecord?.let { record ->
                             if(record.id>0L && record.secret.isBlank()) {
                                 record.copy(secret=store.reveal(book[record.id]?:record).secret)
