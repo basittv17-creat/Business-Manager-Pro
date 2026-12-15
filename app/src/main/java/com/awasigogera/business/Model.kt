@@ -39,6 +39,8 @@ class Book(val rows:List<Entry>) {
     fun of(k:Kind)=rows.filter { it.kind==k }
     fun left(e:Entry)=e.qty-(sales[e.id]?:0)
     fun due(e:Entry)=e.total-e.paid-payments[e.id].orEmpty().sumOf { it.price }
+    fun customerSales(customerId:Long)=of(Kind.Sale).filter { it.party==customerId }
+    fun customerDue(customerId:Long)=customerSales(customerId).sumOf(::due)
     fun alerts(k:Kind,day:LocalDate,days:Int)=of(k).filter {
         it.expiry!="" && it.expiry<=day.plusDays(days.toLong()).toString() && (k!=Kind.Stock || left(it)>0)
     }.sortedBy { it.expiry }

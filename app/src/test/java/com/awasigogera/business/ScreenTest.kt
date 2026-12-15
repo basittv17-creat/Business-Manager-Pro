@@ -217,6 +217,31 @@ class ScreenTest {
             click("Pending Payments")
             assertTrue(views().any { it.text.toString()=="Client" })
             assertTrue(views().any { it.text.toString().contains("200.00") })
+            a.createEmployeeAccount()
+            input("Search customer by name or phone","Cli")
+            clickStarting("Client")
+            input("App / Software *","Third Product")
+            input("Purchase Price *","300")
+            input("Pending Payment","100")
+            click("Save Sale")
+            val next=a.book.customerSales(customer).first { it.id!=sale.id }
+            assertEquals(2,a.book.customerSales(customer).size)
+            assertEquals(30000L,a.book.customerDue(customer))
+            a.root { a.detail(customer) }
+            assertTrue(views().any { it.text.toString()=="Second Product" })
+            assertTrue(views().any { it.text.toString()=="Third Product" })
+            click("Receive payment • "+sale.code)
+            click("Save Receipt")
+            assertEquals(0L,a.book.due(a.book[sale.id]!!))
+            assertEquals(10000L,a.book.due(a.book[next.id]!!))
+            a.root { a.detail(customer) }
+            assertTrue(views().any { it.text.toString()=="Paid in full" })
+            click("Receive payment • "+next.code)
+            click("Save Receipt")
+            assertEquals(0L,a.book.customerDue(customer))
+            assertEquals(2,a.book.customerSales(customer).size)
+            a.root { a.pendingPayments() }
+            assertTrue(views().any { it.text.toString()=="No pending payments" })
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

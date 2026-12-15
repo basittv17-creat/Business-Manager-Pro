@@ -16,11 +16,11 @@ import com.awasigogera.business.Kind.*
 
 private object Gold {
     val ink=Color.parseColor("#302817")
-    val page=Color.parseColor("#F7F0DC")
-    val card=Color.parseColor("#FFFEF7")
-    val primary=Color.parseColor("#DFB941")
-    val border=Color.parseColor("#DABE70")
-    val soft=Color.parseColor("#F6E6B3")
+    val page=Color.parseColor("#F6F3EB")
+    val card=Color.parseColor("#FFFEFC")
+    val primary=Color.parseColor("#E5BF55")
+    val border=Color.parseColor("#D8C9A3")
+    val soft=Color.parseColor("#EDE4CF")
     val alert=Color.parseColor("#C62828")
 }
 typealias Box=LinearLayout
@@ -133,18 +133,21 @@ open class MainActivity:Activity() {
     internal fun employeeHome() {
         navigation.visibility=View.GONE
         with(body) {
-            label("Welcome",25)
-            label("Choose an option to continue")
             box(card=true).apply {
-                label("Add a new customer account",14)
+                label("Welcome",28)
+                label("Your business workspace",16)
+                label("Choose an option to continue",14)
+            }
+            box(card=true).apply {
+                label("01  •  Create or find a customer",16)
                 btn("Create New Account",true) { createEmployeeAccount() }
             }
             box(card=true).apply {
-                label("View and manage saved customer accounts",14)
+                label("02  •  Customer accounts & purchase history",16)
                 btn("All Accounts") { openEmployeePage { listing(Kind.Customer,"All Accounts") } }
             }
             box(card=true).apply {
-                label("Daily business activity and outstanding balances",14)
+                label("03  •  Sales, balances & business reports",16)
                 btn("Dashboard") { openEmployeePage { dashboard() } }
             }
         }
@@ -247,7 +250,7 @@ open class MainActivity:Activity() {
         button.text="Update"
     }
     fun shape(fill:Int)=GradientDrawable().apply {
-        setColor(fill); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Gold.border)
+        setColor(fill); cornerRadius=dp(18).toFloat(); setStroke(dp(1),Gold.border)
     }
     fun Box.add(v:View,weight:Float=1f) {
         addView(v,LinearLayout.LayoutParams(if(orientation==LinearLayout.HORIZONTAL) 0 else -1,-2,
@@ -258,7 +261,7 @@ open class MainActivity:Activity() {
             orientation=if(horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             if(card) {
                 background=shape(Gold.card); elevation=dp(1).toFloat()
-                setPadding(dp(10),dp(9),dp(10),dp(9))
+                setPadding(dp(14),dp(12),dp(14),dp(12))
             }
         }
         add(v)
@@ -266,11 +269,13 @@ open class MainActivity:Activity() {
     }
     fun Box.label(s:String,size:Int=15)=TextView(this@MainActivity).also {
         it.text=s; it.textSize=size.toFloat(); it.setTextColor(Gold.ink)
+        it.setLineSpacing(dp(2).toFloat(),1f)
         if(size>=18) it.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
         add(it)
     }
     fun Box.btn(s:String,primary:Boolean=false,action:()->Unit)=Button(this@MainActivity).also {
         it.text=s; it.isAllCaps=false; it.textSize=14f; it.setTextColor(Gold.ink)
+        if(primary) it.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
         it.minWidth=0; it.minimumWidth=0; it.minimumHeight=dp(48)
         it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Gold.border),
             shape(if(primary) Gold.primary else Gold.card),null)

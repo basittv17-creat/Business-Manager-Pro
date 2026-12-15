@@ -47,6 +47,30 @@ class StoreTest {
         store.write(b[id]!!,true)
         assertEquals(1,store.book().left(b[item]!!))
     }
+    @Test fun repeatCustomerPurchasesAndIndependentReceiptsSurviveReopen() {
+        val customer=store.write(Entry(Customer,name="Ali",phone="03001234567"))
+        val first=store.write(Entry(Sale,name="Product A",party=customer,price=50000,paid=40000))
+        val second=store.write(Entry(Sale,name="Product B",party=customer,price=60000,paid=40000))
+        fun verify(a:Long,b:Long) {
+            val book=store.book()
+            assertEquals(1,book.of(Customer).size)
+            assertEquals(setOf(first,second),book.customerSales(customer).map { it.id }.toSet())
+            assertEquals(a,book.due(book[first]!!))
+            assertEquals(b,book.due(book[second]!!))
+            assertEquals(a+b,book.customerDue(customer))
+        }
+        verify(10000,20000)
+        store.write(Entry(Receipt,bill=first,price=4000))
+        verify(6000,20000)
+        store.write(Entry(Receipt,bill=first,price=6000))
+        verify(0,20000)
+        assertThrows(IllegalArgumentException::class.java) { store.write(Entry(Receipt,bill=first,price=1)) }
+        store.write(Entry(Receipt,bill=second,price=20000))
+        store.close()
+        verify(0,0)
+        assertEquals(3,store.book().of(Receipt).size)
+        assertTrue(store.state().second)
+    }
     @Test fun authenticatedRestore() {
         val id=store.write(Entry(Stock,name="A",login="sensitive-id",secret="sensitive-value"))
         store.configure("PKR",10)

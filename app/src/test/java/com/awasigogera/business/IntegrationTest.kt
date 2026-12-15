@@ -56,13 +56,15 @@ class IntegrationTest {
                 val buyer=store.write(Entry(Kind.Customer,name="Test"))
                 val sale=store.write(Entry(Kind.Sale,name="Item",party=buyer,price=500,paid=100))
                 store.write(Entry(Kind.Receipt,bill=sale,price=50))
+                val second=store.write(Entry(Kind.Sale,name="Second item",party=buyer,price=800,paid=300))
+                store.write(Entry(Kind.Receipt,bill=second,price=500))
                 store.configure("PKR",9)
                 offline=false
                 drop=true
                 assertThrows(java.io.IOException::class.java){cloud.sync(staff,person,store)}
                 assertTrue(store.state().second)
                 cloud.sync(staff,person,store)
-                assertEquals(4L to false,store.state())
+                assertEquals(6L to false,store.state())
             }
             // Simulate reinstall / new device: no local database, same authenticated account.
             cloud.logout()
@@ -71,11 +73,16 @@ class IntegrationTest {
             Store(ctx,vault,person).use { store->
                 assertTrue(store.book().rows.isEmpty())
                 cloud.sync(restored,person,store)
-                assertEquals(3,store.book().rows.size)
-                assertEquals("Test",store.book().of(Kind.Customer).single().name)
-                assertEquals(500L,store.book().of(Kind.Sale).single().price)
+                assertEquals(5,store.book().rows.size)
+                val book=store.book()
+                val buyer=book.of(Kind.Customer).single()
+                assertEquals("Test",buyer.name)
+                assertEquals(2,book.customerSales(buyer.id).size)
+                assertEquals(350L,book.due(book.customerSales(buyer.id).first { it.name=="Item" }))
+                assertEquals(0L,book.due(book.customerSales(buyer.id).first { it.name=="Second item" }))
+                assertEquals(350L,book.customerDue(buyer.id))
                 assertEquals("PKR" to 9,store.settings())
-                assertEquals(4L to false,store.state())
+                assertEquals(6L to false,store.state())
             }
             cloud.logout()
             val manager=cloud.login(owner,changed.toCharArray(),true)
@@ -95,9 +102,9 @@ class IntegrationTest {
             }
             assertThrows(Denied::class.java){cloud.exportAudit(person,true)}
             val sales=cloud.records(person,"Sale","Item","","",0).getJSONArray("rows")
-            assertEquals(1,sales.length())
-            assertEquals("500",sales.getJSONObject(0).getString("price"))
-            assertEquals(1,cloud.members().first { it.getString("email")==person }.getInt("sales"))
+            assertEquals(2,sales.length())
+            assertEquals(setOf("500","800"),(0 until sales.length()).map { sales.getJSONObject(it).getString("price") }.toSet())
+            assertEquals(2,cloud.members().first { it.getString("email")==person }.getInt("sales"))
             assertTrue(cloud.logout())
             assertNull(client().resume())
         } finally {

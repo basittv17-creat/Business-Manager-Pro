@@ -13,14 +13,15 @@ fun MainActivity.description(e:Entry):String {
 }
 fun MainActivity.summary(e:Entry):String {
     val balance=when(e.kind) {
-        Customer,Vendor -> "Due "+money(book.rows.filter { it.party==e.id }.sumOf { book.due(it) })
+        Customer -> "Due "+money(book.customerDue(e.id))
+        Vendor -> "Due "+money(book.rows.filter { it.party==e.id }.sumOf { book.due(it) })
         Sale,Stock -> money(e.total)+"   •   Due "+money(book.due(e))
         else -> money(e.price)
     }
     val status=if(e.kind==Stock) {
         val n=book.left(e)
         when { n==0 -> "Sold"; e.expired -> "Expired × $n"; n==1 -> "Low stock × 1"; else -> "Available × $n" }
-    } else ""
+    } else if(e.kind==Sale) { if(book.due(e)==0L) "Paid in full" else "Payment pending" } else ""
     return listOf(balance,status,if(e.expiry!="") "Expiry "+date(e.expiry) else "").filter { it!="" }.joinToString("\n")
 }
 fun MainActivity.whatsapp(e:Entry) {
@@ -55,11 +56,12 @@ fun MainActivity.ledger(id:Long) {
         var remaining=e.total-e.paid
         label(date(e.date)+"   Opening payment • "+money(e.paid)+" • "+e.method)
         label("Balance "+money(remaining))
-        book.rows.filter { it.bill==id }.asReversed().forEach {
+        book.rows.filter { it.bill==id }.sortedWith(compareBy<Entry> { it.date }.thenBy { it.id }).forEach {
             remaining-=it.price
             card(this,it)
             label("Balance "+money(remaining))
         }
+        label(if(remaining==0L) "Paid in full" else "Outstanding • "+money(remaining),18).setTextColor(balanceColor(remaining))
         if(remaining>0) btn(if(e.kind==Sale) "Receive payment" else "Pay vendor",true) {
             form(Entry(if(e.kind==Sale) Receipt else Payment,bill=id,price=remaining))
         }
@@ -102,7 +104,11 @@ fun MainActivity.detail(id:Long) {
             }
         }
         if(e.kind==Sale || e.kind==Customer) btn("WhatsApp") { whatsapp(e) }
-        if(e.kind==Customer) btn("Add Product / Sale",true) { form(Entry(Sale,party=e.id)) }
+        if(e.kind==Customer) {
+            btn("Add Product / Sale",true) { form(Entry(Sale,party=e.id)) }
+            customerPurchaseHistory(e)
+            return
+        }
         if(e.kind==Sale || e.kind==Stock) {
             ledger(id)
             if(e.kind==Stock && book.left(e)>0 && !e.expired) btn("Sell one unit",true) {
@@ -118,6 +124,48 @@ fun MainActivity.detail(id:Long) {
             related.forEach { row ->
                 card(this,row)
                 book.rows.filter { it.bill==row.id }.asReversed().forEach { card(this,it) }
+            }
+        }
+    }
+}
+
+private fun MainActivity.balanceColor(due:Long)=android.graphics.Color.parseColor(if(due>0L) "#A33B28" else "#176344")
+
+private fun MainActivity.customerPurchaseHistory(customer:Entry) {
+    val sales=book.customerSales(customer.id)
+    val total=sales.sumOf { it.total }
+    val due=book.customerDue(customer.id)
+    with(body) {
+        box(card=true).apply {
+            label("Account summary",21)
+            label("${sales.size} purchases")
+            label("Total purchases • "+money(total),17)
+            label("Total received • "+money(total-due),17)
+            label("Total pending • "+money(due),22).setTextColor(balanceColor(due))
+        }
+        label("Purchase history",21)
+        if(sales.isEmpty()) label("No purchases yet")
+        sales.forEach { sale ->
+            val balance=book.due(sale)
+            box(card=true).apply {
+                label(sale.name,21)
+                label(sale.code+"  •  "+date(sale.date),13)
+                label(if(balance==0L) "Paid in full" else "Payment pending",16).setTextColor(balanceColor(balance))
+                label("Purchase price • "+money(sale.total))
+                label("Received • "+money(sale.total-balance))
+                label("Pending Payment • "+money(balance),19).setTextColor(balanceColor(balance))
+                if(sale.notes.isNotBlank()) label(sale.notes)
+                if(balance>0L) btn("Receive payment • "+sale.code,true) {
+                    go { detail(sale.id) }
+                    form(Entry(Receipt,bill=sale.id,price=balance))
+                }
+                btn("View purchase • "+sale.code) { go { detail(sale.id) } }
+                btn("Transactions • "+sale.code) { go { ledger(sale.id) } }
+                val receipts=book.rows.filter { it.bill==sale.id }.sortedWith(compareBy<Entry> { it.date }.thenBy { it.id })
+                receipts.forEach { receipt ->
+                    label("Payment • "+date(receipt.date)+" • "+money(receipt.price),14)
+                    btn("View receipt • "+receipt.code) { go { detail(receipt.id) } }
+                }
             }
         }
     }
@@ -193,7 +241,7 @@ fun MainActivity.pendingPayments() {
     with(body) {
         label("Pending Payments",24)
         val balances=book.of(Customer).mapNotNull { customer ->
-            val due=book.of(Sale).filter { it.party==customer.id }.sumOf { book.due(it) }
+            val due=book.customerDue(customer.id)
             if(due>0L) customer to due else null
         }.sortedByDescending { it.second }
         label("${balances.size} customers • Total pending "+money(balances.sumOf { it.second }),17)
@@ -202,7 +250,8 @@ fun MainActivity.pendingPayments() {
             box(card=true).apply {
                 label(customer.name,18)
                 if(customer.phone.isNotBlank()) label(customer.phone)
-                label("Pending Payment • "+money(due),18)
+                label("Pending Payment • "+money(due),18).setTextColor(balanceColor(due))
+                label("${book.customerSales(customer.id).count { book.due(it)>0L }} unpaid purchases",14)
                 btn("View account") { go { detail(customer.id) } }
             }
         }
