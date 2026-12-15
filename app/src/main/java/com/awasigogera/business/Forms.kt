@@ -39,7 +39,7 @@ private fun MainActivity.roundPlus(host:Box,description:String,action:()->Unit) 
 
 fun MainActivity.customerStart() {
     with(body) {
-        label("Customers",24)
+        label("Find Existing Customer",24)
         label("Find an existing customer or add a new customer account.",14)
         val search=field("Search customer by name or phone")
         val results=box()
