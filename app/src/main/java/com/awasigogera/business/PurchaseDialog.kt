@@ -55,7 +55,7 @@ internal fun MainActivity.showSaved(customerId:Long,saleId:Long?) {
                     if(Build.VERSION.SDK_INT>=33) clip.description.extras=PersistableBundle().apply {
                         putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true)
                     }
-                    getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                    requireNotNull(getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
                     toast("Details copied")
                 }
             }

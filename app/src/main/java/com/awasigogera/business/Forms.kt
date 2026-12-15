@@ -7,6 +7,18 @@ import android.graphics.drawable.GradientDrawable
 import android.text.*
 import com.awasigogera.business.Kind.*
 
+private fun MainActivity.guardPassword(field:EditText) {
+    field.isSaveEnabled=false
+    field.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v:View) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        override fun onViewDetachedFromWindow(v:View) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    })
+}
+
 fun EditText.changed(action:()->Unit) {
     addTextChangedListener(object:TextWatcher {
         override fun afterTextChanged(s:Editable?)=action()
@@ -41,7 +53,7 @@ fun MainActivity.customerStart() {
     with(body) {
         label("Find Existing Customer",24)
         label("Find an existing customer or add a new customer account.",14)
-        val search=field("Search by customer name or mobile number")
+        val search=field("Search by customer name or mobile number").apply { hint=contentDescription; textSize=18f }
         val results=box()
         fun draw() {
             results.removeAllViews()
@@ -234,7 +246,7 @@ fun MainActivity.vendorCatalog() {
         header.label("Vendors",24)
         roundPlus(header,"Add Vendor Product") { vendorProductForm(null) }
         label("Products, supplier details and available quantity.",14)
-        val search=field("Search by product name, vendor name or number")
+        val search=field("Search by product name, vendor name or number").apply { hint=contentDescription }
         btn("Vendor Profiles") { go { listing(Vendor,"Vendor Profiles") } }
         val results=box()
         fun draw() {
@@ -295,6 +307,7 @@ fun MainActivity.vendorProductForm(original:Entry?) {
             }
             val email=field("Gmail Address",supplier?.ref.orEmpty(),33)
             val password=field("Gmail Password (encrypted on this device, not synced)",supplier?.secret.orEmpty(),129)
+            guardPassword(password)
             val eye=CheckBox(this@vendorProductForm).apply {
                 text="Show Gmail password"
                 minimumHeight=dp(48)
@@ -342,26 +355,39 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                     val mobile=vendorPhone.text.toString().trim()
                     val gmail=email.text.toString().trim()
                     val gmailPassword=password.text.toString()
-                    val matched=book.of(Vendor).firstOrNull {
-                        (nameOfVendor.isNotBlank() && it.name.equals(nameOfVendor,true)) ||
-                        (mobile.isNotBlank() && it.phone==mobile) ||
-                        (gmail.isNotBlank() && it.ref.equals(gmail,true))
-                    }
-                    val vendorId=selectedVendorId.takeIf { it>0L } ?: matched?.id ?: supplier?.id ?: 0L
-                    val hasVendor=vendorId>0L || nameOfVendor.isNotBlank() || mobile.isNotBlank() ||
-                        gmail.isNotBlank() || gmailPassword.isNotBlank()
-                    val vendorRecord=if(hasVendor) Entry(Vendor,id=vendorId,
-                        name=nameOfVendor.ifBlank { supplier?.name ?: matched?.name ?: "Unnamed vendor" },
-                        phone=mobile,ref=gmail,secret=gmailPassword) else null
-                    val stock=(item?:Entry(Stock)).copy(date=buying.tag.toString().ifBlank { today() },
-                        notes=note.text.toString().trim(),name=name,party=vendorId,qty=count,cost=cost,price=price)
+                    val purchased=buying.tag.toString().ifBlank { item?.date?:today() }
+                    val stock=(item?:Entry(Stock)).copy(date=purchased,notes=note.text.toString().trim(),
+                        name=name,qty=count,cost=cost,price=price)
                     work({
-                        val finalVendor=vendorRecord?.let { record ->
-                            if(record.id>0L && record.secret.isBlank()) {
-                                record.copy(secret=store.reveal(book[record.id]?:record).secret)
-                            } else record
+                        val vendors=store.book().of(Vendor)
+                        val matches=vendors.filter {
+                            (nameOfVendor.isNotBlank() && it.name.equals(nameOfVendor,true)) ||
+                            (mobile.isNotBlank() && it.phone==mobile) ||
+                            (gmail.isNotBlank() && it.ref.equals(gmail,true))
                         }
-                        store.writeVendorProduct(finalVendor,stock)
+                        val saved=if(selectedVendorId>0) requireNotNull(vendors.find { it.id==selectedVendorId })
+                            else {
+                                require(matches.size<=1) { "Multiple vendors match. Choose an existing vendor." }
+                                matches.singleOrNull()
+                            }
+                        require(matches.none { it.id!=saved?.id && ((mobile.isNotBlank() && it.phone==mobile) ||
+                            (gmail.isNotBlank() && it.ref.equals(gmail,true))) }) { "Contact belongs to another vendor" }
+                        val old=saved?.let(store::reveal)
+                        if(old!=null && selectedVendorId==0L) {
+                            require((mobile.isBlank() || old.phone.isBlank() || mobile==old.phone) &&
+                                (gmail.isBlank() || old.ref.isBlank() || gmail.equals(old.ref,true)) &&
+                                (nameOfVendor.isBlank() || old.name.equals(nameOfVendor,true))) {
+                                "Conflicting contact details. Choose an existing vendor."
+                            }
+                        }
+                        val address=gmail.ifBlank { old?.ref.orEmpty() }
+                        val hasVendor=old!=null || listOf(nameOfVendor,mobile,gmail,gmailPassword).any { it.isNotBlank() }
+                        val vendor=if(!hasVendor) null else (old?:Entry(Vendor)).copy(
+                            name=nameOfVendor.ifBlank { old?.name?:"Unnamed vendor" },
+                            phone=mobile.ifBlank { old?.phone.orEmpty() },ref=address,
+                            secret=if(old!=null && !address.equals(old.ref,true) && gmailPassword==old.secret) ""
+                                else gmailPassword.ifBlank { old?.secret.orEmpty() })
+                        store.writeVendorProduct(vendor,stock)
                     }) { (_,stockId) ->
                         stack.removeAt(stack.lastIndex)
                         panel.removeAllViews()
@@ -462,6 +488,7 @@ fun MainActivity.form(original:Entry,created:((Entry)->Unit)?=null) {
             val vendorEmail=if(k==Vendor) field("Gmail Address",e.ref,33) else null
             val vendorPassword=if(k==Vendor) field("Gmail Password (encrypted on this device, not synced)",e.secret,129) else null
             if(vendorPassword!=null) {
+                guardPassword(vendorPassword)
                 label("Gmail password is encrypted on this phone and is not synchronized.",12)
                 val eye=CheckBox(this@form).apply {
                     text="Show Gmail password"; minimumHeight=dp(48)

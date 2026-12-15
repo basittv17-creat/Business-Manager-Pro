@@ -125,6 +125,62 @@ class StoreTest {
         }
         assertEquals(before,store.book().of(Customer).size)
     }
+    @Test fun timedPurchasesAndStockLimitsSurviveSync() {
+        val stock=store.write(Entry(Stock,name="Seats",qty=3))
+        val customer=Entry(Customer,name="Buyer")
+        val sale=Entry(Sale,name="Seats",stock=stock,qty=2,purchaseTime="07:09",price=500)
+        val (id,bill)=store.writeCustomerSale(customer,sale)
+        assertThrows(IllegalArgumentException::class.java) { store.writeCustomerSale(customer,null) }
+        assertThrows(IllegalArgumentException::class.java) { store.writeCustomerSale(customer.copy(name="Other"),sale) }
+        assertEquals(1,store.book().of(Customer).size)
+        store.write(sale.copy(party=id,qty=1))
+        assertThrows(IllegalArgumentException::class.java) { store.write(sale.copy(party=id,qty=1)) }
+        val yesterday=LocalDate.now().minusDays(1).toString()
+        val expired=store.write(Entry(Stock,name="Old",date=yesterday,expiry=yesterday))
+        assertThrows(IllegalArgumentException::class.java) { store.write(sale.copy(party=id,qty=1,stock=expired,date=yesterday)) }
+        store.write(Entry(Sale,name="Manual",party=id,price=100))
+        val data=store.payload()
+        store.synced(1)
+        store.receive(data,2)
+        val result=store.book()
+        assertEquals("07:09",result[requireNotNull(bill)]!!.purchaseTime)
+        assertEquals(0,result.left(result[stock]!!))
+        assertEquals(1100L,result.customerDue(id))
+    }
+
+    @Test fun legacyV1AndV3PreserveHistory() {
+        for(old in listOf(1,3)) {
+            Store(context,vault,"legacy$old").use { db ->
+                val id=db.write(Entry(Customer,name="Historic"))
+                db.writableDatabase.apply {
+                    execSQL("ALTER TABLE entries DROP COLUMN purchaseTime")
+                    if(old==1) {
+                        for(table in listOf("outbox","object_ids","audit","changes","syncState"))
+                            execSQL("DROP TABLE $table")
+                        execSQL("ALTER TABLE entries DROP COLUMN address")
+                    }
+                    version=old
+                }
+                db.close()
+                val row=db.book()[id]!!
+                assertEquals("",row.purchaseTime)
+                assertEquals("Historic",row.name)
+                assertEquals(1,db.pendingCount())
+            }
+        }
+    }
+
+    @Test fun vendorSecretExcludedFromBackupAndOutbox() {
+        val id=store.write(Entry(Vendor,name="Supplier",secret="local-pass"))
+        val encrypted=store.book()[id]!!.secret
+        assertFalse(store.next().toString().contains("local-pass"))
+        assertFalse(store.next().toString().contains(encrypted))
+        val bytes=ByteArrayOutputStream().also { store.backup(it) }.toByteArray()
+        assertFalse(String(vault.crypt(bytes,false,"backup"),Charsets.ISO_8859_1).contains(encrypted))
+        store.restore(bytes.inputStream())
+        assertEquals("local-pass",store.reveal(store.book()[id]!!).secret)
+    }
+
     @Test fun windows() {
         val now=LocalDate.now()
         for(day in 0..8) store.write(Entry(Stock,name="Item",expiry=now.plusDays(day.toLong()).toString()))

@@ -146,6 +146,13 @@ test('idempotent record writes, validation, conflict and audit',async()=>{
   assert.equal(audit.results.length,3)
   assert.ok(audit.results.every(r=>r.target_type==='employee'))
   await assert.rejects(async()=>DB.prepare('delete from audit_logs').bind().run())
+  const snapshot=await call('/sync/pull',{owner:a},user.token)
+  assert.equal(JSON.parse(snapshot.rows.find(r=>+r.local_id===2).payload).purchaseTime,'19:45')
+  const add=(local,cursor,row)=>({...change,local,cursor,uuid:crypto.randomUUID(),op:crypto.randomUUID(),data:{...data,id:String(local),...row}})
+  await push(add(4,4,{kind:'Stock',qty:'3'}))
+  await push(add(5,5,{kind:'Sale',party:'1',stock:'4',qty:'2'}))
+  await push(add(6,6,{kind:'Sale',party:'1',stock:'4',qty:'2'}),409)
+  await push(add(6,6,{kind:'Sale',party:'1',stock:'4',qty:'1'}))
   await call('/owner/status',{email:b,status:'DISABLED'},user.token,403)
 })
 test('password change, disable, logout and rate limits',async()=>{

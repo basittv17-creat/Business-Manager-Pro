@@ -454,7 +454,7 @@ class ScreenTest {
             val popup=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
             popup.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
             waitForData()
-            val clip=a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+            val clip=requireNotNull(a.getSystemService(android.content.ClipboardManager::class.java)).primaryClip!!
             assertTrue(clip.getItemAt(0).text.toString().contains("Password: gmail-secret"))
         } finally { controller.pause().stop().destroy() }
     }

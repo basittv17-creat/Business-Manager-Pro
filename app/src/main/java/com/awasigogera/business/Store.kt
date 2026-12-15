@@ -81,8 +81,8 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
     override fun onUpgrade(db:SQLiteDatabase,old:Int,new:Int) {
         check(old in 1..3 && new==4)
         if(old==1) migrate(db)
-        if(old<3) installQueue(db)
         addTime(db)
+        if(old<3) installQueue(db)
     }
     private fun installQueue(db:SQLiteDatabase) {
         db.execSQL("CREATE TABLE object_ids(local INTEGER PRIMARY KEY,uuid TEXT NOT NULL UNIQUE)")
@@ -204,6 +204,7 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         val prev=old[e.id]
         if(e.id!=0L) require(prev?.kind==e.kind)
         if(prev!=null && old.rows.any { it.bill==e.id || it.stock==e.id }) {
+            if(prev.kind==Kind.Stock) require(prev.date==e.date && prev.cost==e.cost) { "Linked history. Keep purchase date and unit cost." }
             require(!delete && prev.party==e.party) { "Linked history. Keep this record and account." }
         }
         val args=arrayOf(e.id.toString())
@@ -252,7 +253,15 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
             it.writeUTF("Business Manager Pro 1.0.0")
             it.writeInt(4)
             it.writeLong(System.currentTimeMillis())
-            file.inputStream().use { input->input.copyTo(it) }
+            val snapshot=File.createTempFile("ledger",".db",ctx.noBackupFilesDir)
+            try {
+                file.copyTo(snapshot,overwrite=true)
+                SQLiteDatabase.openDatabase(snapshot.path,null,SQLiteDatabase.OPEN_READWRITE).use { db ->
+                    db.execSQL("UPDATE entries SET secret='' WHERE kind='Vendor'")
+                    db.execSQL("VACUUM")
+                }
+                snapshot.inputStream().use { input->input.copyTo(it) }
+            } finally { SQLiteDatabase.deleteDatabase(snapshot) }
         }
         out.use { it.write(vault.crypt(bytes.toByteArray(),true,"backup"+owner)) }
     }
@@ -289,6 +298,10 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                 db.beginTransaction()
                 try {
                     db.execSQL("PRAGMA defer_foreign_keys=ON")
+                    val passwords=mutableMapOf<String,Pair<String,String>>()
+                    db.rawQuery("SELECT uuid,ref,secret FROM entries JOIN object_ids ON local=id WHERE kind='Vendor'",null).use { c ->
+                        while(c.moveToNext()) passwords[c.getString(0)]=c.getString(1) to c.getString(2)
+                    }
                     for(table in listOf("entries","settings","changes","audit","syncState")) {
                         db.execSQL("DELETE FROM $table")
                         val columns=db.rawQuery("SELECT * FROM saved.$table LIMIT 0",null).use { it.columnNames.joinToString(",") }
@@ -300,6 +313,10 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                     if(version>=3) {
                         db.execSQL("INSERT INTO object_ids SELECT * FROM saved.object_ids")
                         db.execSQL("INSERT INTO outbox SELECT * FROM saved.outbox")
+                        passwords.forEach { (uuid,credential) ->
+                            db.execSQL("UPDATE entries SET secret=? WHERE kind='Vendor' AND ref=? AND id=(SELECT local FROM object_ids WHERE uuid=?)",
+                                arrayOf<Any>(credential.second,credential.first,uuid))
+                        }
                     } else seed(db)
                     settings()
                     val b=book()
@@ -378,7 +395,9 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
                     keys.forEach { if(row.has(it)) values.put(it,row.getString(it)) }
                     if(table=="entries") {
                         val prev=old[row.getLong("id")]?.takeIf { previousIds.containsKey(it.id) && it.kind.name==row.getString("kind") }
-                        values.put("login",prev?.login.orEmpty()); values.put("secret",prev?.secret.orEmpty())
+                        values.put("login",prev?.login.orEmpty()); values.put("secret",prev?.takeIf {
+                            it.kind!=Kind.Vendor || it.ref.equals(row.optString("ref"),true)
+                        }?.secret.orEmpty())
                     } else {
                         require(row.getString("ownerUserId")==owner)
                         values.put("pending",0); values.put("version",row.optLong("version",version))
