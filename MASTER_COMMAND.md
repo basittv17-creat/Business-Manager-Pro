@@ -1075,3 +1075,16 @@ Admin panel میں:
 - Existing approved workflow اگر successful full gates کے بعد ایک private-signed testing APK بناتا ہے تو صرف ایک latest installable APK artifact بنائیں؛ APK install/launch smoke tests کامیاب ہوں۔ کوئی AAB، Play Store publishing، paid service، نئی signing key، production credential change یا unrelated refactor نہیں۔
 - Cloudflare Worker/D1 source changes اگر datetime sync کے لیے ناگزیر ہوں تو صرف repository میں versioned source/migration push کریں؛ production Worker deploy یا live D1 mutation الگ explicit owner approval کے بغیر نہ کریں۔
 - تمام implementation، migration، tests اور اس section کی تبدیلیاں صرف latest `main` پر محفوظ طریقے سے commit/push کریں۔ Force push، unrelated commit overwrite، existing data reset یا tests کو skip/disable کرنا ممنوع ہے۔ آخر میں exact commit SHA، changed files، test results، CI run link، APK artifact status اور ہر unresolved limitation واضح رپورٹ کریں۔
+
+
+### 27.15.25 صارف کی نئی ہدایت: Green Office Theme، System Dark Mode اور Native Vector App Icon — 2026-12-15
+
+- یہ dated requirement صرف UI رنگوں اور launcher icon کے معاملے میں سابقہ Golden theme requirements کو supersede کرتی ہے؛ باقی تمام master-command requirements بدستور نافذ رہیں گی۔
+- App کا نام **Business Manager Pro**، applicationId/package ID `com.awasigogera.business`، repository، branch، signing identity، database schema، Admin/Employee accounts، navigation، Cloudflare sync اور موجودہ business workflows تبدیل نہ ہوں۔
+- Default/light appearance نرم، کم چمک والے office-style green palette پر ہو: pale green page، white cards، readable deep-green text، soft-green primary buttons، subtle green borders اور محدود semantic success/error colors۔
+- Android کا system Light/Dark appearance خودکار طور پر follow ہو۔ System Dark Mode میں deep green-charcoal surfaces، روشن readable text، مناسب button/field contrast اور درست status/navigation bar icon contrast استعمال ہوں۔ App کو زبردستی Light یا Dark پر lock نہ کریں؛ system `uiMode` بدلنے پر تمام screens خودکار طور پر اپ ڈیٹ ہوں۔
+- تمام screens، dialogs، authentication progress/feedback، form controls، plus buttons، balance labels، sync status اور native theme accents ایک centralized palette استعمال کریں۔ Gold/cream hard-coded legacy colors ختم ہوں۔
+- Launcher icon مکمل طور پر native Android VectorDrawable/adaptive-icon XML سے بنایا جائے؛ کوئی PNG، JPG، WebP، external image یا نئی icon library شامل نہ کریں۔ API 26+ adaptive launcher icon اور API 23–25 legacy vector fallback دونوں فراہم ہوں۔
+- Existing font scaling، display scaling، TalkBack/content descriptions اور Android accessibility settings کا احترام کریں؛ text size یا system accessibility behavior کو force/disable نہ کریں۔ رنگوں کو comfortable/low-glare appearance کے لیے منتخب کریں، آنکھوں کے نقصان سے مکمل تحفظ کا طبی دعویٰ نہ کریں۔
+- Automated tests light/dark palette selection cover کریں؛ CI میں vector/adaptive icon resources کی compilation، API 23 fallback اور موجودہ Android device smoke tests برقرار رہیں۔
+- صرف اس theme/icon تبدیلی کے لیے کوئی unrelated refactor، package rename، data reset، credential/signing change، production deployment یا APK/AAB build نہ کریں۔ تازہ ترین `main` پر non-force commit/push کریں اور اسی commit کے CI نتائج رپورٹ کریں۔

@@ -15,15 +15,6 @@ import java.time.format.FormatStyle
 import java.util.concurrent.Executors
 import com.awasigogera.business.Kind.*
 
-internal object Gold {
-    val ink=Color.parseColor("#302817")
-    val page=Color.parseColor("#F6F3EB")
-    val card=Color.parseColor("#FFFEFC")
-    val primary=Color.parseColor("#E5BF55")
-    val border=Color.parseColor("#D8C9A3")
-    val soft=Color.parseColor("#EDE4CF")
-    val alert=Color.parseColor("#C62828")
-}
 typealias Box=LinearLayout
 open class MainActivity:Activity() {
     internal val cloud by lazy { Cloud(applicationContext) }
@@ -244,10 +235,10 @@ open class MainActivity:Activity() {
         syncPending=pending || syncFailed
         val button=syncButton ?: return
         val warning=syncPending
-        val fill=if(warning) Gold.alert else Gold.primary
+        val fill=if(warning) AppPalette.alert else AppPalette.primary
         button.background=android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(Gold.border),shape(fill),null)
-        button.setTextColor(if(warning) Color.WHITE else Gold.ink)
+            android.content.res.ColorStateList.valueOf(AppPalette.border),shape(fill),null)
+        button.setTextColor(if(warning) Color.WHITE else AppPalette.ink)
         button.contentDescription=when {
             warning -> "Update • Unsynchronized data or sync failure. Tap to synchronize."
             syncStatus=="Offline" -> "Update • Offline. Local data remains saved."
@@ -256,7 +247,7 @@ open class MainActivity:Activity() {
         button.text="Update"
     }
     fun shape(fill:Int)=GradientDrawable().apply {
-        setColor(fill); cornerRadius=dp(18).toFloat(); setStroke(dp(1),Gold.border)
+        setColor(fill); cornerRadius=dp(18).toFloat(); setStroke(dp(1),AppPalette.border)
     }
     fun Box.add(v:View,weight:Float=1f) {
         addView(v,LinearLayout.LayoutParams(if(orientation==LinearLayout.HORIZONTAL) 0 else -1,-2,
@@ -266,7 +257,7 @@ open class MainActivity:Activity() {
         val v=Box(this@MainActivity).apply {
             orientation=if(horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             if(card) {
-                background=shape(Gold.card); elevation=dp(1).toFloat()
+                background=shape(AppPalette.card); elevation=dp(1).toFloat()
                 setPadding(dp(14),dp(12),dp(14),dp(12))
             }
         }
@@ -274,25 +265,25 @@ open class MainActivity:Activity() {
         return v
     }
     fun Box.label(s:String,size:Int=15)=TextView(this@MainActivity).also {
-        it.text=s; it.textSize=size.toFloat(); it.setTextColor(Gold.ink)
+        it.text=s; it.textSize=size.toFloat(); it.setTextColor(AppPalette.ink)
         it.setLineSpacing(dp(2).toFloat(),1f)
         if(size>=18) it.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
         add(it)
     }
     fun Box.btn(s:String,primary:Boolean=false,action:()->Unit)=Button(this@MainActivity).also {
-        it.text=s; it.isAllCaps=false; it.textSize=14f; it.setTextColor(Gold.ink)
+        it.text=s; it.isAllCaps=false; it.textSize=14f; it.setTextColor(AppPalette.ink)
         if(primary) it.setTypeface(Typeface.DEFAULT,Typeface.BOLD)
         it.minWidth=0; it.minimumWidth=0; it.minimumHeight=dp(48)
-        it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Gold.border),
-            shape(if(primary) Gold.primary else Gold.card),null)
+        it.background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(AppPalette.border),
+            shape(if(primary) AppPalette.primary else AppPalette.card),null)
         it.setPadding(dp(3),dp(6),dp(3),dp(6))
         it.setOnClickListener { if(!busy && (stack.isNotEmpty() || s=="Update" || s=="Refresh")) action() }
         add(it)
     }
     fun Box.field(title:String,value:String="",type:Int=1)=EditText(this@MainActivity).also {
         label(title,14)
-        it.inputType=type; it.setText(value); it.setTextColor(Gold.ink)
-        it.background=shape(Gold.card); it.minimumHeight=dp(48)
+        it.inputType=type; it.setText(value); it.setTextColor(AppPalette.ink)
+        it.background=shape(AppPalette.card); it.minimumHeight=dp(48)
         it.setPadding(dp(10),dp(8),dp(10),dp(8))
         it.contentDescription=title
         if(android.os.Build.VERSION.SDK_INT>=26) it.importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
@@ -331,13 +322,23 @@ open class MainActivity:Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         // Owner-approved: allow normal Android screenshots and screen recording.
-        window.statusBarColor=Gold.ink
+        AppPalette.update(resources.configuration)
+        window.statusBarColor=AppPalette.statusBar
+        window.navigationBarColor=AppPalette.page
+        var systemUiVisibility=0
+        if(!AppPalette.isDark) {
+            systemUiVisibility=systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            if(android.os.Build.VERSION.SDK_INT>=26) {
+                systemUiVisibility=systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+        }
+        window.decorView.systemUiVisibility=systemUiVisibility
         val layout=Box(this).apply {
-            orientation=LinearLayout.VERTICAL; fitsSystemWindows=true; setBackgroundColor(Gold.page)
+            orientation=LinearLayout.VERTICAL; fitsSystemWindows=true; setBackgroundColor(AppPalette.page)
         }
         setContentView(layout)
         toolbar=layout.box(true).apply {
-            setBackgroundColor(Gold.soft)
+            setBackgroundColor(AppPalette.soft)
             toolbarTitle=label("Business Manager Pro",18).apply { layoutParams=LinearLayout.LayoutParams(0,-2,2f); setPadding(dp(6),dp(5),0,0) }
             toolbarSearch=btn("Search") { go { listing(null) } }
             syncButton=btn("Update") { synchronize() }.apply {
@@ -349,7 +350,7 @@ open class MainActivity:Activity() {
         }
         loading=android.widget.ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate=true
-            indeterminateTintList=android.content.res.ColorStateList.valueOf(Gold.ink)
+            indeterminateTintList=android.content.res.ColorStateList.valueOf(AppPalette.ink)
             contentDescription="Working"
             visibility=View.GONE
         }

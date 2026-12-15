@@ -135,7 +135,7 @@ fun MainActivity.detail(id:Long) {
     }
 }
 
-private fun MainActivity.balanceColor(due:Long)=android.graphics.Color.parseColor(if(due>0L) "#A33B28" else "#176344")
+private fun MainActivity.balanceColor(due:Long)=if(due>0L) AppPalette.due else AppPalette.success
 
 private fun MainActivity.customerPurchaseHistory(customer:Entry) {
     val sales=book.customerSales(customer.id)
@@ -224,7 +224,7 @@ fun MainActivity.dashboard() {
             label("Settings and account",19)
             btn("Global search") { go { listing(null) } }
             btn("Settings") { go { settings() } }
-            if(syncPending) label("Unsynchronized changes or failed sync. Retry with Sync now.").setTextColor(Gold.alert)
+            if(syncPending) label("Unsynchronized changes or failed sync. Retry with Sync now.").setTextColor(AppPalette.alert)
             accountMenu()
             lateinit var more:Button
             more=btn("More") { overflow(more) }

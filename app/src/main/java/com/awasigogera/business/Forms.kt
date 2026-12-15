@@ -31,14 +31,14 @@ private fun MainActivity.roundPlus(host:Box,description:String,action:()->Unit) 
         text="＋"
         isAllCaps=false
         textSize=24f
-        setTextColor(android.graphics.Color.parseColor("#302817"))
+        setTextColor(AppPalette.ink)
         minWidth=0
         minimumWidth=0
         minimumHeight=dp(54)
         background=GradientDrawable().apply {
             shape=GradientDrawable.OVAL
-            setColor(android.graphics.Color.parseColor("#E5BF55"))
-            setStroke(dp(1),android.graphics.Color.parseColor("#D8C9A3"))
+            setColor(AppPalette.primary)
+            setStroke(dp(1),AppPalette.border)
         }
         contentDescription=description
         setOnClickListener { if(!busy) action() }

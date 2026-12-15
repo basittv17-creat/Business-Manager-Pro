@@ -9,7 +9,6 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.ProgressBar
 import android.widget.LinearLayout
-import android.graphics.Color
 import android.content.res.ColorStateList
 import android.text.method.PasswordTransformationMethod
 import android.view.Gravity
@@ -127,7 +126,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
         }
         val spinner=ProgressBar(this@auth).apply {
             isIndeterminate=true
-            indeterminateTintList=ColorStateList.valueOf(Color.parseColor("#9A7429"))
+            indeterminateTintList=ColorStateList.valueOf(AppPalette.accent)
             contentDescription="Authentication loading"
         }
         progressRow.addView(spinner,LinearLayout.LayoutParams(dp(36),dp(36)).apply { marginEnd=dp(10) })
@@ -138,7 +137,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
         }
         fun showFeedback(message:String) {
             feedback.text=message
-            feedback.setTextColor(Color.parseColor("#A33B28"))
+            feedback.setTextColor(AppPalette.alert)
             feedback.visibility=View.VISIBLE
         }
         label("Use your Business Manager Pro password. Never enter a Gmail password.",14)
