@@ -157,17 +157,22 @@ jobs:
           api-level: 23
           arch: x86_64
           target: google_apis
+          avd-name: bmp-api23
           disable-animations: true
-          script: bash checks/compat-device.sh
+          script: bash checks/compat-device.sh 23
       - name: Android 17 compatibility (API 37)
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 37
+          # The app compiles with API 35. The runner need not install the
+          # unavailable API 37 compile platform just to boot an API 37 image.
+          api-level: 35
+          system-image-api-level: 37
           arch: x86_64
           target: google_apis
           ram-size: 4096M
+          avd-name: bmp-api37
           disable-animations: true
-          script: bash checks/compat-device.sh
+          script: bash checks/compat-device.sh 37
       - uses: actions/upload-artifact@v4
         with:
           name: business-manager-pro-private-signed-apk
