@@ -248,7 +248,7 @@ open class MainActivity:Activity() {
             }
             updateSyncIndicator(it.third.second)
             book=it.first
-            if(it.third.second) enqueuePending()
+            if(it.third.second && user?.admin!=true) enqueuePending()
             currency=it.second.first
             days=it.second.second
             action()

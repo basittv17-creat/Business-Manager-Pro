@@ -33,8 +33,12 @@ fun MainActivity.adminPanel() {
                 label(employee.optString("status","UNKNOWN")+" • "+
                     employee.optLong("records")+" records")
                 label("Customers ${employee.optLong("customers")} • Sales ${employee.optLong("sales")}")
-                label("Today's sales • ${employee.optLong("today_sales_count")} • "+
-                    money(employee.optLong("today_sales_total")),15)
+                if(dailyActivityAvailable) {
+                    label("Today's sales • ${employee.optLong("today_sales_count")} • "+
+                        money(employee.optLong("today_sales_total")),15)
+                } else {
+                    label("Today's sales • waiting for updated server activity data",13)
+                }
                 val lastSync=employee.optLong("last_sync",0)
                 label(if(lastSync==0L) "No business records synced yet"
                     else "Last record sync • "+adminDateTime(lastSync),13)
@@ -70,11 +74,12 @@ fun MainActivity.adminPanel() {
             } else if(employees.isEmpty()) {
                 body.label("No employee accounts")
             }
-            for(employee in employees.sortedWith(
-                compareByDescending<JSONObject> { it.optLong("today_record_changes") }
-                    .thenByDescending { it.optLong("today_sales_count") }
-                    .thenBy { it.optString("display_name") }
-            )) body.box(card=true).apply {
+            if(dailyActivityAvailable) {
+                for(employee in employees.sortedWith(
+                    compareByDescending<JSONObject> { it.optLong("today_record_changes") }
+                        .thenByDescending { it.optLong("today_sales_count") }
+                        .thenBy { it.optString("display_name") }
+                )) body.box(card=true).apply {
                 val email=employee.optString("email")
                 label(employee.optString("display_name").ifBlank { email },18)
                 val changes=employee.optLong("today_record_changes")
@@ -91,8 +96,9 @@ fun MainActivity.adminPanel() {
                 label("Sales today • $sales • "+money(employee.optLong("today_sales_total")),15)
                 label("Last login today • "+adminTime(employee.optLong("today_login_at")),13)
                 label("Last synced work today • "+adminTime(employee.optLong("today_activity_at")),13)
-                label(if(employee.optLong("active_sessions")>0L)
-                    "A valid app session exists (not live presence)" else "No currently valid app session",12)
+                    label(if(employee.optLong("active_sessions")>0L)
+                        "A valid app session exists (not live presence)" else "No currently valid app session",12)
+                }
             }
             body.label("Today Login Employees",23)
             if(!dailyActivityAvailable) {
