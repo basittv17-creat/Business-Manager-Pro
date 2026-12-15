@@ -6,3 +6,6 @@ local.properties
 *.apk
 *.aab
 .idea/
+build-artifacts/
+*.p12
+*.pfx

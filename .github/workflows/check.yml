@@ -69,6 +69,8 @@ jobs:
     if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.testing_apk) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testing-apk]')))
     needs: [verify, backend]
     runs-on: ubuntu-24.04
+    env:
+      PRIVATE_SIGNING: ${{ vars.BMP_PRIVATE_SIGNING_ENABLED }}
     steps:
       - uses: actions/checkout@v4
       - name: Check deployed private authentication configuration
@@ -85,13 +87,50 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --console=plain
-      - name: Validate package and checksum
+      - name: Build one APK with the selected signing mode
+        env:
+          BMP_KEYSTORE_B64: ${{ secrets.BMP_KEYSTORE_B64 }}
+          BMP_STORE_PASSWORD: ${{ secrets.BMP_STORE_PASSWORD }}
+          BMP_KEY_ALIAS: ${{ secrets.BMP_KEY_ALIAS }}
+          BMP_KEY_PASSWORD: ${{ secrets.BMP_KEY_PASSWORD }}
         run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
+          set -euo pipefail
+          mkdir -p build-artifacts
+          if [[ "$PRIVATE_SIGNING" == "true" ]]; then
+            if [[ -z "$BMP_KEYSTORE_B64" || -z "$BMP_STORE_PASSWORD" || -z "$BMP_KEY_ALIAS" || -z "$BMP_KEY_PASSWORD" ]]; then
+              echo "::error::Private signing enabled but required secrets are missing."
+              exit 1
+            fi
+            umask 077
+            export BMP_SIGNING_FILE="$RUNNER_TEMP/bmp-owner.jks"
+            trap 'rm -f "$BMP_SIGNING_FILE"' EXIT
+            printf '%s' "$BMP_KEYSTORE_B64" | base64 --decode > "$BMP_SIGNING_FILE"
+            unset BMP_KEYSTORE_B64
+            export BMP_VERSION_CODE="$((GITHUB_RUN_NUMBER + 1))"
+            gradle :app:assembleRelease --console=plain
+            cp app/build/outputs/apk/release/app-release.apk build-artifacts/Business-Manager-Pro.apk
+          else
+            unset BMP_KEYSTORE_B64 BMP_STORE_PASSWORD BMP_KEY_ALIAS BMP_KEY_PASSWORD
+            gradle :app:assembleDebug --console=plain
+            cp app/build/outputs/apk/debug/app-debug.apk build-artifacts/Business-Manager-Pro.apk
+          fi
+      - name: Validate package and checksum
+        env:
+          BMP_CERT_SHA256: ${{ vars.BMP_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk=build-artifacts/Business-Manager-Pro.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee build-apk-info.txt
           grep -q "^package: name='com.awasigogera.business' " build-apk-info.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | tee build-cert-info.txt
+          if [[ "$PRIVATE_SIGNING" == "true" ]]; then
+            actual=$(awk -F': ' '/^Signer #1 certificate SHA-256 digest:/ {print $2}' build-cert-info.txt | tr '[:upper:]' '[:lower:]')
+            expected=$(printf '%s' "$BMP_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+            if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$actual" != "$expected" ]]; then
+              echo "::error::Private signing certificate fingerprint is missing or does not match."
+              exit 1
+            fi
+          fi
           wc -c < "$apk"
           sha256sum "$apk"
       - name: Enable emulator acceleration
@@ -105,13 +144,13 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb install build-artifacts/Business-Manager-Pro.apk
             adb shell am start -W -n com.awasigogera.business/.MainActivity | tee build-launch.txt
             grep -q '^Status: ok' build-launch.txt
             adb shell pidof com.awasigogera.business
       - uses: actions/upload-artifact@v4
         with:
           name: business-manager-pro-testing-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: build-artifacts/Business-Manager-Pro.apk
           if-no-files-found: error
           retention-days: 7

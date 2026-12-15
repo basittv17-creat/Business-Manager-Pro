@@ -9,11 +9,14 @@ android {
         applicationId 'com.awasigogera.business'
         minSdk 26
         targetSdk 35
-        versionCode 1
+        versionCode (System.getenv('BMP_VERSION_CODE') ?: '1').toInteger()
         versionName '1.0.0'
     }
     def signingFile = System.getenv('BMP_SIGNING_FILE')
     if (signingFile) {
+        if (!file(signingFile).isFile() || ['BMP_STORE_PASSWORD', 'BMP_KEY_ALIAS', 'BMP_KEY_PASSWORD'].any { !System.getenv(it) }) {
+            throw new GradleException('Private APK signing configuration is incomplete.')
+        }
         signingConfigs {
             ownerRelease {
                 storeFile file(signingFile)
