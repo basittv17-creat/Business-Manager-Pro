@@ -9,7 +9,7 @@ android {
         applicationId 'com.awasigogera.business'
         minSdk 26
         targetSdk 35
-        versionCode (System.getenv('BMP_VERSION_CODE') ?: '1').toInteger()
+        versionCode = Integer.parseInt(System.getenv('BMP_VERSION_CODE') ?: '1')
         versionName '1.0.0'
     }
     def signingFile = System.getenv('BMP_SIGNING_FILE')
@@ -20,6 +20,7 @@ android {
         signingConfigs {
             ownerRelease {
                 storeFile file(signingFile)
+                storeType 'PKCS12'
                 storePassword System.getenv('BMP_STORE_PASSWORD')
                 keyAlias System.getenv('BMP_KEY_ALIAS')
                 keyPassword System.getenv('BMP_KEY_PASSWORD')
