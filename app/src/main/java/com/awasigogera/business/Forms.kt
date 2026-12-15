@@ -80,13 +80,13 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
         }
         val customerName=if(existing==null) field("Name *") else null
         val customerPhone=if(existing==null) field("Phone / Contact","",3) else null
-        val address=if(existing==null) field("Address") else null
+        val sellingPrice=field("Selling Price","",8194)
+        val pendingPayment=field("Pending Payment","",8194)
 
         label("Product details",19)
         val productName=field("Product Name / App")
         val vendorPrice=field("Vendor Price / Cost","",8194)
-        val sellingPrice=field("Selling Price","",8194)
-        val pendingPayment=field("Pending Payment","",8194)
+        val address=if(existing==null) field("Address") else null
         var selectedStock=0L
         val vendorSummary=label("Enter a product name or choose an available vendor product.",14)
         val picker=box(card=true)
@@ -100,7 +100,8 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                 book.left(stock)>0 && !stock.expired && (
                     query.isBlank() || stock.name.contains(query,true) ||
                     (book[stock.party]?.name?.contains(query,true)==true) ||
-                    (book[stock.party]?.phone?.contains(query,true)==true)
+                    (book[stock.party]?.phone?.contains(query,true)==true) ||
+                    (book[stock.party]?.ref?.contains(query,true)==true)
                 )
             }.sortedBy { it.name.lowercase() }
             if(matches.isEmpty()) productResults.label("No available vendor products")
@@ -113,6 +114,8 @@ fun MainActivity.customerSaleForm(existing:Entry?) {
                     if(stock.price>0L) sellingPrice.setText(decimal(stock.price))
                     vendorSummary.text="Vendor • "+(supplier?.name?: "Not specified")+
                         "   ·   Mobile • "+(supplier?.phone?: "—")+
+                        "   ·   Gmail • "+(supplier?.ref?.ifBlank { "—" }?:"—")+
+                        "   ·   Purchase • "+money(stock.cost)+
                         "   ·   Available • "+book.left(stock)
                     picker.visibility=View.GONE
                 }
@@ -204,7 +207,8 @@ fun MainActivity.vendorCatalog() {
             val products=book.of(Stock).filter { stock ->
                 query.isBlank() || stock.name.contains(query,true) ||
                     (book[stock.party]?.name?.contains(query,true)==true) ||
-                    (book[stock.party]?.phone?.contains(query,true)==true)
+                    (book[stock.party]?.phone?.contains(query,true)==true) ||
+                    (book[stock.party]?.ref?.contains(query,true)==true)
             }.sortedBy { it.name.lowercase() }
             if(products.isEmpty()) results.label("No vendor products yet. Tap + to add a product.")
             products.take(200).forEach { stock ->
@@ -213,6 +217,7 @@ fun MainActivity.vendorCatalog() {
                     label(stock.name,21)
                     label("Vendor • "+(supplier?.name?:stock.notes.ifBlank { "Not specified" }),15)
                     label("Mobile • "+(supplier?.phone?:stock.phone).ifBlank { "Not provided" },13)
+                    if(supplier?.ref?.isNotBlank()==true) label("Gmail • "+supplier.ref,13)
                     label("Available quantity • "+book.left(stock),18)
                     label("Vendor price • "+money(stock.cost),15)
                     if(stock.price>0L) label("Suggested selling price • "+money(stock.price),14)
@@ -310,15 +315,13 @@ fun MainActivity.vendorProductForm(original:Entry?) {
                         name=nameOfVendor.ifBlank { supplier?.name ?: matched?.name ?: "Unnamed vendor" },
                         phone=mobile,ref=gmail,secret=gmailPassword) else null
                     val stock=(item?:Entry(Stock)).copy(name=name,party=vendorId,qty=count,cost=cost,price=price)
-                    workWithFailure({
+                    work({
                         val finalVendor=vendorRecord?.let { record ->
                             if(record.id>0L && record.secret.isBlank()) {
                                 record.copy(secret=store.reveal(book[record.id]?:record).secret)
                             } else record
                         }
                         store.writeVendorProduct(finalVendor,stock)
-                    },{ error ->
-                        toast("Vendor product error: "+(error.message?:error.javaClass.simpleName))
                     }) { (_,stockId) ->
                         stack.removeAt(stack.lastIndex)
                         panel.removeAllViews()
