@@ -154,57 +154,83 @@ internal class Store(private val ctx:Context,private val vault:Vault=Vault(),
         return Book(list)
     }
     fun reveal(e:Entry)=e.copy(login=vault.open(e.login),secret=vault.open(e.secret))
-    fun write(e:Entry,delete:Boolean=false):Long {
+    private fun <T> transaction(block:(SQLiteDatabase)->T):T {
         val db=writableDatabase
         db.beginTransaction()
         try {
-            if(!delete) {
-                require(e.name.length<=160 && e.phone.length<=60 && e.notes.length<=3000 &&
-                    e.ref.length<=150 && e.address.length<=500 && e.method.length<=80) {
-                    "Shorten the entry before saving"
-                }
-            }
-            val old=book()
-            val prev=old[e.id]
-            if(e.id!=0L) require(prev?.kind==e.kind)
-            if(prev!=null && old.rows.any { it.bill==e.id || it.stock==e.id }) {
-                require(!delete && prev.party==e.party) { "Linked history. Keep this record and account." }
-            }
-            val args=arrayOf(e.id.toString())
-            val id=if(delete) {
-                check(db.delete("entries","id=?",args)==1)
-                e.id
-            } else {
-                if(e.stock!=0L && e.stock!=prev?.stock) {
-                    val s=requireNotNull(old[e.stock])
-                    require(!s.expired && old.left(s)>0) { "Stock unavailable" }
-                }
-                val v=ContentValues().apply {
-                    put("address",e.address); put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
-                    put("party",e.party.takeIf { it>0 }); put("stock",e.stock.takeIf { it>0 })
-                    put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
-                    put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
-                    put("start",e.start); put("expiry",e.expiry); put("method",e.method)
-                    put("ref",e.ref); put("notes",e.notes); put("login",vault.seal(e.login))
-                    put("secret",vault.seal(e.secret)); put("updated",System.currentTimeMillis()/1000)
-                }
-                if(prev==null) db.insertOrThrow("entries",null,v)
-                else { check(db.update("entries",v,"id=?",args)==1); e.id }
-            }
-            val now=System.currentTimeMillis()
-            db.execSQL("""INSERT OR IGNORE INTO changes(recordId,ownerUserId,createdByUserId,updatedByUserId,
-                assignedEmployeeId,version,deleted,pending,updatedAt) VALUES(?,?,?,?,?,0,0,1,?)""",
-                arrayOf<Any>(id,owner,actor,actor,owner,now))
-            db.execSQL("UPDATE changes SET pending=1,deleted=?,updatedByUserId=?,updatedAt=? WHERE recordId=?",
-                arrayOf<Any>(if(delete) 1 else 0,actor,now,id))
-            db.execSQL("INSERT INTO audit VALUES(?,?,?,?,?,?)",arrayOf<Any>(
-                java.util.UUID.randomUUID().toString(),actor,if(delete) "delete" else if(prev==null) "create" else "edit",e.kind.name,id,now))
-            queue(db,id,delete)
-            val next=book()
-            next.rows.forEach(next::validate)
+            val result=block(db)
             db.setTransactionSuccessful()
-            return id
+            return result
         } finally { db.endTransaction() }
+    }
+
+    fun write(e:Entry,delete:Boolean=false):Long = transaction { db->writeRecord(db,e,delete) }
+
+    fun writeCustomerSale(customer:Entry,sale:Entry?):Pair<Long,Long?> {
+        require(customer.kind==Kind.Customer && (sale==null || sale.kind==Kind.Sale))
+        return transaction { db ->
+            val customerId=writeRecord(db,customer)
+            val saleId=sale?.let { writeRecord(db,it.copy(party=customerId)) }
+            customerId to saleId
+        }
+    }
+
+    fun writeVendorProduct(vendor:Entry?,stock:Entry):Pair<Long,Long> {
+        require(stock.kind==Kind.Stock && (vendor==null || vendor.kind==Kind.Vendor))
+        return transaction { db ->
+            val vendorId=vendor?.let { writeRecord(db,it) } ?: 0L
+            val product=stock.copy(party=vendorId,paid=if(vendorId==0L) stock.total else stock.paid)
+            val stockId=writeRecord(db,product)
+            vendorId to stockId
+        }
+    }
+
+    private fun writeRecord(db:SQLiteDatabase,e:Entry,delete:Boolean=false):Long {
+        if(!delete) {
+            require(e.name.length<=160 && e.phone.length<=60 && e.notes.length<=3000 &&
+                e.ref.length<=150 && e.address.length<=500 && e.method.length<=80) {
+                "Shorten the entry before saving"
+            }
+        }
+        val old=book()
+        val prev=old[e.id]
+        if(e.id!=0L) require(prev?.kind==e.kind)
+        if(prev!=null && old.rows.any { it.bill==e.id || it.stock==e.id }) {
+            require(!delete && prev.party==e.party) { "Linked history. Keep this record and account." }
+        }
+        val args=arrayOf(e.id.toString())
+        val id=if(delete) {
+            check(db.delete("entries","id=?",args)==1)
+            e.id
+        } else {
+            if(e.stock!=0L && e.stock!=prev?.stock) {
+                val s=requireNotNull(old[e.stock])
+                require(!s.expired && old.left(s)>0) { "Stock unavailable" }
+            }
+            val v=ContentValues().apply {
+                put("address",e.address); put("kind",e.kind.name); put("name",e.name); put("phone",e.phone); put("date",e.date)
+                put("party",e.party.takeIf { it>0 }); put("stock",e.stock.takeIf { it>0 })
+                put("bill",e.bill.takeIf { it>0 }); put("vendor",e.vendor.takeIf { it>0 })
+                put("qty",e.qty); put("cost",e.cost); put("price",e.price); put("paid",e.paid)
+                put("start",e.start); put("expiry",e.expiry); put("method",e.method)
+                put("ref",e.ref); put("notes",e.notes); put("login",vault.seal(e.login))
+                put("secret",vault.seal(e.secret)); put("updated",System.currentTimeMillis()/1000)
+            }
+            if(prev==null) db.insertOrThrow("entries",null,v)
+            else { check(db.update("entries",v,"id=?",args)==1); e.id }
+        }
+        val now=System.currentTimeMillis()
+        db.execSQL("""INSERT OR IGNORE INTO changes(recordId,ownerUserId,createdByUserId,updatedByUserId,
+            assignedEmployeeId,version,deleted,pending,updatedAt) VALUES(?,?,?,?,?,0,0,1,?)""",
+            arrayOf<Any>(id,owner,actor,actor,owner,now))
+        db.execSQL("UPDATE changes SET pending=1,deleted=?,updatedByUserId=?,updatedAt=? WHERE recordId=?",
+            arrayOf<Any>(if(delete) 1 else 0,actor,now,id))
+        db.execSQL("INSERT INTO audit VALUES(?,?,?,?,?,?)",arrayOf<Any>(
+            java.util.UUID.randomUUID().toString(),actor,if(delete) "delete" else if(prev==null) "create" else "edit",e.kind.name,id,now))
+        queue(db,id,delete)
+        val next=book()
+        next.rows.forEach(next::validate)
+        return id
     }
 
     private val file get()=ctx.getDatabasePath(dbName(owner))

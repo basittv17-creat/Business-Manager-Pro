@@ -168,6 +168,10 @@ open class MainActivity:Activity() {
                 label("03  •  Sales, balances & business reports",16)
                 btn("Dashboard") { openEmployeePage { dashboard() } }
             }
+            box(card=true).apply {
+                label("04  •  Products, vendors & available quantity",16)
+                btn("Vendors",true) { openEmployeePage { vendorCatalog() } }
+            }
         }
     }
     internal fun openEmployeePage(page:()->Unit) {
@@ -393,8 +397,9 @@ open class MainActivity:Activity() {
         btn("New Sale",true) { form(Entry(Sale)) }
         box(true).apply {
             btn("♙  Customers") { go { listing(Customer) } }
-            btn("♧  Vendors") { go { listing(Vendor) } }
+            btn("♧  Vendors") { go { vendorCatalog() } }
         }
+        btn("Vendor Profiles") { go { listing(Vendor,"Vendor Profiles") } }
         box(true).apply {
             btn("▤  Stock") { go { listing(Stock) } }
             btn("≡  Expenses & Purchases") { go { purchases() } }

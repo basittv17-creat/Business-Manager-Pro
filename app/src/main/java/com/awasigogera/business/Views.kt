@@ -86,6 +86,12 @@ fun MainActivity.detail(id:Long) {
                 }
             }
             if(e.address!="") label(e.address)
+            if(e.kind==Vendor && e.ref.isNotBlank()) label("Gmail • "+e.ref)
+            if(e.kind==Vendor && e.secret.isNotBlank()) label("Gmail password • Encrypted on this device")
+            if(e.kind==Stock) {
+                label("Available quantity • "+book.left(e))
+                book[e.party]?.let { label("Vendor • "+it.name+"  ·  "+it.phone) }
+            }
             if(e.notes!="") label(e.notes)
             for(link in listOf(e.party,e.vendor,e.stock,e.bill)) book[link]?.let { linked->
                 btn("Open "+linked.code+" "+linked.name) { go { detail(linked.id) } }
@@ -105,7 +111,7 @@ fun MainActivity.detail(id:Long) {
         }
         if(e.kind==Sale || e.kind==Customer) btn("WhatsApp") { whatsapp(e) }
         if(e.kind==Customer) {
-            btn("Add Product / Sale",true) { form(Entry(Sale,party=e.id)) }
+            btn("Add Product / Sale",true) { customerSaleForm(e) }
             customerPurchaseHistory(e)
             return
         }

@@ -89,6 +89,42 @@ class StoreTest {
         store.restore(store.previous())
         assertEquals(2,store.book().rows.size)
     }
+    @Test fun vendorProductsAndCustomerSalesAreAtomicAndGmailPasswordStaysLocal() {
+        val (vendorId,stockId)=store.writeVendorProduct(
+            Entry(Vendor,name="Supplier",phone="03001234567",ref="supplier@example.test",secret="gmail-secret"),
+            Entry(Stock,name="CapCut",qty=10,cost=10000,price=15000)
+        )
+        val vendor=store.book()[vendorId]!!
+        val stock=store.book()[stockId]!!
+        assertEquals("Supplier",vendor.name)
+        assertEquals("CapCut",stock.name)
+        assertEquals(10,store.book().left(stock))
+        assertEquals("gmail-secret",store.reveal(vendor).secret)
+        val encrypted=store.readableDatabase.rawQuery("SELECT secret FROM entries WHERE id=?",
+            arrayOf(vendorId.toString())).use { it.moveToFirst();it.getString(0) }
+        assertNotEquals("gmail-secret",encrypted)
+        val payload=store.payload()
+        assertTrue(payload.contains("supplier@example.test"))
+        assertFalse(payload.contains("gmail-secret"))
+
+        val (customerId,saleId)=store.writeCustomerSale(
+            Entry(Customer,name="Client",phone="03009998877"),
+            Entry(Sale,name="CapCut",stock=stockId,cost=10000,price=15000,paid=10000,vendor=vendorId)
+        )
+        val book=store.book()
+        val sale=book[requireNotNull(saleId)]!!
+        assertEquals(customerId,sale.party)
+        assertEquals(5000L,book.due(sale))
+        assertEquals(9,book.left(book[stockId]!!))
+        assertEquals(100000L,book.due(book[stockId]!!))
+
+        val before=book.of(Customer).size
+        assertThrows(Exception::class.java) {
+            store.writeCustomerSale(Entry(Customer,name="Rollback Client"),
+                Entry(Sale,name="Invalid",stock=999999,cost=0,price=100))
+        }
+        assertEquals(before,store.book().of(Customer).size)
+    }
     @Test fun windows() {
         val now=LocalDate.now()
         for(day in 0..8) store.write(Entry(Stock,name="Item",expiry=now.plusDays(day.toLong()).toString()))

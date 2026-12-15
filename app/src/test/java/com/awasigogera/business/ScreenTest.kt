@@ -270,7 +270,7 @@ class ScreenTest {
             assertTrue(views().none { it.text.toString().contains("Google Sheets") })
         } finally { controller.pause().stop().destroy() }
     }
-    @Test fun employeeWorkspaceHasThreeActionsAndKeepsExistingCustomerFlows() {
+    @Test fun employeeWorkspaceAddsVendorsAndKeepsExistingCustomerFlows() {
         val email="employee@example.test"
         RuntimeEnvironment.getApplication().deleteDatabase(Store.dbName(email))
         val controller=Robolectric.buildActivity(LocalEmployeeScreen::class.java).setup()
@@ -284,10 +284,14 @@ class ScreenTest {
             assertEquals(View.VISIBLE,a.syncButton?.visibility)
             assertEquals(View.GONE,a.navigation.visibility)
             assertEquals(3,a.navigation.childCount)
-            assertEquals(listOf("Create New Account","All Accounts","Dashboard"),
+            assertEquals(listOf("Create New Account","All Accounts","Dashboard","Vendors"),
                 views(a.body).filterIsInstance<Button>().map { it.text.toString() })
             assertEquals(listOf("Dashboard","Create New Account","All Accounts"),
                 (0 until a.navigation.childCount).map { (a.navigation.getChildAt(it) as Button).text.toString() })
+
+            click("Vendors")
+            assertTrue(views().any { it.text.toString()=="Vendors" })
+            a.createEmployeeAccount()
 
             click("Dashboard")
             assertEquals(View.VISIBLE,a.navigation.visibility)
@@ -300,7 +304,7 @@ class ScreenTest {
 
             click("Create New Account")
             assertTrue(views().any { it.text.toString()=="Find Existing Customer" })
-            click("Create New Customer")
+            click("＋")
             assertTrue(views().any { it.text.toString()=="New Customer" })
             input("Name *","Client")
             input("Phone / Contact","03001234567")
@@ -353,13 +357,12 @@ class ScreenTest {
             click("Search / New Customer")
             input("Search customer by name or phone","Cli")
             clickStarting("Client")
-            assertTrue(views().any { it.contentDescription=="Purchase Date *" || it.text.toString()=="Purchase Date *" })
-            assertTrue(views().any { it.contentDescription=="App / Software *" })
-            assertTrue(views().any { it.contentDescription=="Purchase Price *" })
+            assertTrue(views().any { it.contentDescription=="Product Name / App" })
+            assertTrue(views().any { it.contentDescription=="Selling Price" })
             assertTrue(views().any { it.contentDescription=="Pending Payment" })
             assertTrue(views().none { it.contentDescription=="Phone / Contact" || it.contentDescription=="Address" })
-            input("App / Software *","Second Product")
-            input("Purchase Price *","500")
+            input("Product Name / App","Second Product")
+            input("Selling Price","500")
             input("Pending Payment","200")
             click("Save Sale")
             val sale=a.book.of(Kind.Sale).single()
@@ -374,8 +377,8 @@ class ScreenTest {
             a.createEmployeeAccount()
             input("Search customer by name or phone","Cli")
             clickStarting("Client")
-            input("App / Software *","Third Product")
-            input("Purchase Price *","300")
+            input("Product Name / App","Third Product")
+            input("Selling Price","300")
             input("Pending Payment","100")
             click("Save Sale")
             val next=a.book.customerSales(customer).first { it.id!=sale.id }
@@ -396,6 +399,52 @@ class ScreenTest {
             assertEquals(2,a.book.customerSales(customer).size)
             a.root { a.pendingPayments() }
             assertTrue(views().any { it.text.toString()=="No pending payments" })
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun vendorCatalogAndCustomerPlusFlowUseSavedVendorStock() {
+        val email="employee@example.test"
+        RuntimeEnvironment.getApplication().deleteDatabase(Store.dbName(email))
+        val controller=Robolectric.buildActivity(LocalEmployeeScreen::class.java).setup()
+        a=controller.get()
+        waitForData()
+        try {
+            click("Vendors")
+            click("＋")
+            input("Product Name *","CapCut Pro")
+            input("Vendor Name","Supplier")
+            input("Vendor Mobile Number","03001234567")
+            input("Gmail Address","supplier@example.test")
+            input("Gmail Password (encrypted on this device, not synced)","gmail-secret")
+            input("Vendor Price","100")
+            input("Quantity","10")
+            input("Suggested Selling Price","150")
+            click("Save")
+            val stock=a.book.of(Kind.Stock).single()
+            val vendor=a.book[stock.party]!!
+            assertEquals("CapCut Pro",stock.name)
+            assertEquals("Supplier",vendor.name)
+            assertEquals(10,a.book.left(stock))
+            assertTrue(views().any { it.text.toString()=="Available quantity • 10" })
+            assertTrue(a.store.payload().contains("supplier@example.test"))
+            assertFalse(a.store.payload().contains("gmail-secret"))
+            assertEquals("gmail-secret",a.store.reveal(vendor).secret)
+
+            a.createEmployeeAccount()
+            click("＋")
+            input("Name *","Client")
+            input("Phone / Contact","03009998877")
+            click("Choose from Vendors")
+            clickStarting("CapCut Pro")
+            input("Pending Payment","50")
+            click("Save Customer")
+            val customer=a.book.of(Kind.Customer).single()
+            val sale=a.book.customerSales(customer.id).single()
+            assertEquals(stock.id,sale.stock)
+            assertEquals(vendor.id,sale.vendor)
+            assertEquals(10000L,sale.cost)
+            assertEquals(15000L,sale.price)
+            assertEquals(5000L,a.book.due(sale))
+            assertEquals(9,a.book.left(a.book[stock.id]!!))
         } finally { controller.pause().stop().destroy() }
     }
     @Test fun stockSaleAndVendorLedger() {

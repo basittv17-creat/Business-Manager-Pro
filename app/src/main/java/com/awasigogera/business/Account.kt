@@ -18,8 +18,8 @@ import android.view.inputmethod.InputMethodManager
 fun MainActivity.overflow(anchor:View) {
     val menu=PopupMenu(this,anchor)
     listOf("Privacy Policy","App Language","About").forEach { menu.menu.add(it) }
-    // Employees get their remaining business tools and account controls here;
-    // the primary employee workspace stays limited to three actions.
+    // Vendors also have a dedicated landing-screen shortcut; remaining tools stay here.
+    // The employee quick-navigation bar retains its three core actions.
     if(user?.admin==false) menu.menu.add("More Tools")
     if(user!=null) menu.menu.add("My Account")
     // Keep owner access inside the top overflow; never expose it in the employee workspace.
