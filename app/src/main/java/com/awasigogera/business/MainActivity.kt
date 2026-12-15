@@ -15,7 +15,7 @@ import java.time.format.FormatStyle
 import java.util.concurrent.Executors
 import com.awasigogera.business.Kind.*
 
-private object Gold {
+internal object Gold {
     val ink=Color.parseColor("#302817")
     val page=Color.parseColor("#F6F3EB")
     val card=Color.parseColor("#FFFEFC")
