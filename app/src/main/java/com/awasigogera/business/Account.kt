@@ -189,7 +189,7 @@ private fun MainActivity.auth(mode:String,address:String="") {
             inputs.forEachIndexed { i,v -> v.isEnabled=!active && enabledBefore[i] }
             if(active) {
                 feedback.visibility=View.GONE
-                (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(pass.windowToken,0)
+                getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(pass.windowToken,0)
                 progressRow.announceForAccessibility(if(login) "Signing in" else "Please wait")
             }
         }
